@@ -29,3 +29,12 @@ ORDER BY e.id DESC;
 ```
 
 The above are acceptance criteria, not claims of completed live testing. Run PHP lint on changed PHP files before installation. No schema migration is intended; confirm existing module and native tables are transactional and the installed core API is compatible. Review any site-specific encounter event listeners, category defaults and concurrent non-module registration paths before a production rollout.
+
+
+## Automated regression checks
+
+The CI workflow runs Composer validation, dependency installation, platform checks, lint of all tracked PHP files and the isolated registration test on PHP 8.2, 8.3, 8.4 and 8.5. A separate MariaDB 10.11, 11.4 and 12.3 matrix exercises the real module episode/history schema using a disposable database and a minimal native encounter service fixture. It verifies SQL joins, transaction rollback on a forced status-history write failure, concurrent duplicate registration, ED-to-OBS linkage, and a subsequent visit after closure.
+
+The database test uses PDO and core service doubles; it is not an installed OpenEMR integration test. Real OpenEMR service events, ACL/session integration, core database adapter semantics, native chart visibility and actual HL7 delivery require the acceptance tests above. No clinical database or external credentials are needed by CI.
+
+For a fork, enable GitHub Actions in the fork's Actions tab if workflows have not run. Pushes to main and fix/ or feature/ branches, pull requests targeting main, and manual dispatch are configured.
