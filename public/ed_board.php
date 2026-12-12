@@ -51,7 +51,7 @@ if (!$manifest->featureEnabled('edt_board')) {
     die(xlt("Institutional ED Board is disabled by manifest"));
 }
 
-$userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : 0;
+$userId = $_oei_userId;
 $facilityId = (int)($_oei_facilityId ?? ($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1)));
 
 $protocolOptions = [];

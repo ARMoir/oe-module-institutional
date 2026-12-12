@@ -28,7 +28,7 @@ if (!$manifest->featureEnabled('intake')) {
 }
 
 $facilityId = (int)$_oei_facilityId;
-$userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
+$userId = $_oei_userId ?: null;
 
 $episodeRepo = new EpisodeRepository();
 $patientRepo = new PatientRepository();

@@ -27,8 +27,10 @@ final class NativeEncounterService
     public function checkPermission(?int $userId): void
     {
         $session = SessionWrapperFactory::getInstance()->getActiveSession();
-        if (!$userId || (int)$session->get('authUserID') !== $userId ||
-            !AclMain::aclCheckForm('newpatient', '', ['write', 'addonly'])) {
+        if (!$userId || (int)$session->get('authUserID') !== $userId) {
+            throw new \RuntimeException(xlt('An active user session is required.'));
+        }
+        if (!AclMain::aclCheckForm('newpatient', '', ['write', 'addonly'])) {
             throw new \RuntimeException(xlt('New encounters not authorized.'));
         }
     }

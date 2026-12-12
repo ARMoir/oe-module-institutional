@@ -23,6 +23,7 @@
  */
 ob_start();
 
+use OpenEMR\Common\Session\SessionWrapperFactory;
 use OpenEMR\Modules\Institutional\Core\Domain\CareContext;
 use OpenEMR\Modules\Institutional\Core\Repository\ContextRepository;
 use OpenEMR\Modules\Institutional\Core\Repository\FacilityProfileRepository;
@@ -43,7 +44,7 @@ $moduleRoot = dirname(__DIR__);
 $manifest   = ManifestLoader::load($moduleRoot);
 // Resolve logged-in user id first — needed by services that apply per-user
 // profile overrides (preference reads check personal row before facility default).
-$_oei_userId           = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : 0;
+$_oei_userId           = (int)SessionWrapperFactory::getInstance()->getActiveSession()->get('authUserID');
 $_oei_profileRepo      = new FacilityProfileRepository();
 $_oei_facilityProfiles = new FacilityProfileService(null, $_oei_profileRepo, $_oei_userId);
 $_oei_facilityManifest = new FacilityManifestService(null, $moduleRoot, $_oei_profileRepo, $_oei_userId);
