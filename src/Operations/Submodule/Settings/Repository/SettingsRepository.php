@@ -69,6 +69,9 @@ final class SettingsRepository
             'hl7_processing_id'           => 'T',
             'hl7_include_ssn'             => '0',
             'hl7_include_race_ethnicity'  => '0',
+            'hl7_include_diagnoses'       => '0',
+            'hl7_include_insurance'       => '0',
+            'hl7_include_contacts'        => '0',
 
             // Independent outbound laboratory interface
             'hl7_oru_enabled'             => '0',

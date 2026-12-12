@@ -143,8 +143,13 @@ final class AdtMessageBuilder
             $this->msh($now, $eventCode, $msgCtrlId),
             $this->evn($eventCode, $now, $eventTs, $episode),
             $this->pid($pid, $patient, (string)($episode['id'] ?? '')),
-            $this->pv1($eventCode, $episode, $location),
         ];
+        $supplemental = in_array($eventCode,['A01','A03','A04','A08'],true)
+            ? ($episode['adt_supplemental'] ?? []) : [];
+        if (!empty($supplemental['contacts'])) {
+            array_push($segments,...AdtSupplementalSegments::contacts($supplemental['contacts']));
+        }
+        $segments[]=$this->pv1($eventCode,$episode,$location);
 
         // A01/A04/A08 share ADT_A01 and carry available visit context.
         if (in_array($eventCode, ['A01', 'A04', 'A08'], true)) {
@@ -154,6 +159,12 @@ final class AdtMessageBuilder
             }
         }
 
+        if (!empty($supplemental['diagnoses'])) {
+            array_push($segments,...AdtSupplementalSegments::diagnoses($supplemental['diagnoses']));
+        }
+        if (!empty($supplemental['insurance'])) {
+            array_push($segments,...AdtSupplementalSegments::insurance($supplemental['insurance'],$this->authorityHd()));
+        }
         return implode(self::SEGMENT_SEP, $segments) . self::SEGMENT_SEP;
     }
 
@@ -329,7 +340,7 @@ final class AdtMessageBuilder
             '',              // PV1.5 preadmit number
             $priorLoc,       // PV1.6 prior patient location
             $attending,      // PV1.7 attending doctor
-            '',              // PV1.8 referring doctor
+            !empty($episode['native_referring_provider_id']) ? $this->lookupProviderNpi((int)$episode['native_referring_provider_id']) : '', // PV1.8
             '',              // PV1.9 consulting doctor
             $this->mapEpisodeTypeToService($episode['type'] ?? ''), // PV1.10 hospital service
             '',              // PV1.11 temporary location

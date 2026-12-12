@@ -23,3 +23,14 @@ A01/A04/A08 carry available chief complaint in PV2-3 and PV2-12, not valuables f
 - Existing messages queued before this change retain their original payload. Coordinate receiver compatibility for XTN, country, event timestamps and disposition changes.
 
 Remaining: validate exact facility-specific timezone and native provider role mapping, multi-select race/ethnicity, event-specific planned times and operators where no reliable source exists, diagnosis/insurance/NK1 segment profiles and source semantics. Do not fabricate final diagnoses, plan IDs or emergency contacts.
+
+## Optional supplemental ADT segments
+
+Facility-scoped settings hl7_include_diagnoses, hl7_include_insurance and hl7_include_contacts are off by default. Only A01/A03/A04/A08 carry these additions. No ORU/MDM inheritance. A linked native encounter at the same facility, no explicit sensitivity, and no BH episode are required.
+
+- NK1 precedes PV1. Active emergency-contact relations to active native person records with valid periods take priority. One active primary/ranked phone per contact. Relationship uses mapped native list metadata. Legacy contact_relationship is a free-text emergency contact name, preserved unparsed in XPN.1 if no qualifying structured contact is found; no relationship is inferred.
+- DG1 follows PV1/PV2. Active encounter-linked medical problems and active authorized encounter billing diagnosis rows (ICD-10-CM, ICD-9-CM, SNOMED), deduplicated. No unrelated problem list or CPT. DG1-6 uses local U (unspecified classification); receiver must explicitly accept it. No fabricated onset or final diagnosis.
+- IN1 follows DG1. Native OpenEMR 8.6 InsuranceService::getEffectiveInsuranceRows selects coverage on the encounter service date. Native qualified payer ID IN1-3, name IN1-4, group IN1-8, effective dates IN1-12/13, subscriber name/DOB IN1-16/18, level IN1-23, policy number IN1-36. No subscriber SSN. IN1-2 is plan name in CE.2 only, since there is no native coded plan identifier. Receivers requiring a code need a site-specific crosswalk. Skip coverage without payer or plan name.
+- PV1-8 uses the native referring provider where recorded.
+
+Enable only for a receiver that accepts the documented local profile. These are event-time snapshots, not independent clinical-change notifications. Full native authoring and downstream acceptance are outstanding. Reference: https://hl7.eu/HL7v2x/v251/hl7v251msgstruct.htm

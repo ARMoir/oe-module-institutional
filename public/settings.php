@@ -170,7 +170,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
             $values[$k] = implode(',', array_intersect($supported, (array)($_POST[$k] ?? [])));
         } elseif ($k === 'hl7_event_codes') {
             continue;
-        } elseif (in_array($k, ['hl7_enabled','hl7_include_ssn','hl7_include_race_ethnicity'], true)) {
+        } elseif (in_array($k, ['hl7_enabled','hl7_include_ssn','hl7_include_race_ethnicity','hl7_include_diagnoses','hl7_include_insurance','hl7_include_contacts'], true)) {
             $values[$k] = isset($_POST[$k]) ? '1' : '0';
         } elseif ($k === 'hl7_ack_accepted_codes' && array_key_exists($k, $_POST)) {
             $codes = (string)$_POST[$k];
@@ -639,7 +639,16 @@ if (ob_get_level() > 0) {
                                             value="1" <?= ($settings['hl7_include_race_ethnicity'] ?? '0') === '1' ? 'checked' : '' ?>>
                                         <label class="form-check-label" for="hl7_include_race_ethnicity"><?= xlt('Include mapped race and ethnicity in ADT (requires approved receiver profile)') ?></label>
                                     </div>
-                                    <div class="form-text"><?= xlt('Off by default; ORU and MDM do not inherit these sensitive fields.') ?></div>
+                                    <?php foreach (['hl7_include_diagnoses'=>'Include encounter diagnoses (DG1; receiver must accept local U diagnosis type)',
+                                        'hl7_include_insurance'=>'Include effective insurance (IN1; receiver must accept plan text without plan ID)',
+                                        'hl7_include_contacts'=>'Include emergency contacts (NK1)'] as $key=>$label): ?>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="<?= attr($key) ?>" id="<?= attr($key) ?>"
+                                            value="1" <?= ($settings[$key] ?? '0') === '1' ? 'checked' : '' ?>>
+                                        <label class="form-check-label" for="<?= attr($key) ?>"><?= xlt($label) ?></label>
+                                    </div>
+                                    <?php endforeach; ?>
+                                    <div class="form-text"><?= xlt('Off by default; ORU and MDM do not inherit these sensitive fields. Enable only for approved receiver profiles.') ?></div>
                                 </div>
                                 <div class="col-12 col-md-4">
                                     <label class="form-label fw-semibold"><?= xlt('Processing ID') ?></label>

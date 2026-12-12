@@ -417,6 +417,40 @@ def verify_facility_context(page, facility, first_episode):
     check(len(row)==4 and row[:3]==[str(other),"hl7-receiver:2576","PENDING"],"Second facility queues its own configured endpoint")
     header=bytes.fromhex(row[3]).decode().split("\r")[0].split("|")
     check(header[3]=="CI-SECOND","Second facility derives its own sending identity")
+    msg=bytes.fromhex(row[3]).decode()
+    check(not any(seg.split("|")[0] in ("DG1","NK1","IN1") for seg in msg.split("\r")),
+          "Supplemental ADT segments disabled by default")
+    eid=int(second[1])
+    sql(f"UPDATE patient_data SET contact_relationship='Legacy Emergency Contact',phone_contact='555-0199' WHERE pid={pid};"
+        f"UPDATE form_encounter SET sensitivity='' WHERE pid={pid} AND encounter={eid};"
+        "INSERT INTO insurance_companies (id,name) VALUES (990001,'CI Insurance');"
+        f"INSERT INTO insurance_data (pid,type,provider,plan_name,policy_number,group_number,subscriber_fname,subscriber_lname,date) "
+        f"VALUES ({pid},'primary','990001','CI Plan','CI-POLICY','CI-GROUP','Second','Synthetic','2000-01-01'),"
+        f"({pid},'primary','990001','Future Plan','FUTURE-POLICY','','Second','Synthetic','2099-01-01');"
+        f"INSERT INTO billing (pid,encounter,code_type,code,code_text,activity,authorized) VALUES "
+        f"({pid},{eid},'ICD10','E11.9','Type 2 diabetes without complications',1,1),"
+        f"({pid},{eid},'ICD10','I10','Inactive diagnosis',0,1),"
+        f"({pid},{eid},'CPT4','99281','Procedure, not a diagnosis',1,1);"
+        f"INSERT INTO oei_settings (facility_id,setting_key,setting_value,updated_datetime) VALUES "
+        f"({other},'hl7_include_diagnoses','1',NOW()),({other},'hl7_include_insurance','1',NOW()),({other},'hl7_include_contacts','1',NOW());")
+    page.goto(MODULE+f"/ed_board.php?facility_id={other}",wait_until="domcontentloaded")
+    clinical_row=page.locator("tr").filter(has=page.locator(f'input[name="episode_id"][value="{second[0]}"]'))
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        clinical_row.locator('button[name="action"][value="stamp_provider"]').click()
+    msg=bytes.fromhex(sql(f"SELECT HEX(message_body) FROM oei_hl7_outbound_log WHERE episode_id={int(second[0])} AND event_type='A08' ORDER BY id DESC LIMIT 1;")).decode()
+    fields=[line.split("|") for line in msg.split("\r") if line]
+    kinds=[f[0] for f in fields]
+    check(kinds.index("PID")<kinds.index("NK1")<kinds.index("PV1")<kinds.index("DG1")<kinds.index("IN1"),
+          "Supplemental segments follow ADT_A01 structure")
+    diagnoses=[f for f in fields if f[0]=="DG1"]
+    check(len(diagnoses)==1 and diagnoses[0][3].split("^")[0]=="E11.9" and diagnoses[0][6]=="U",
+          "Active diagnosis exported, inactive and procedure rows excluded, no invented final status")
+    coverage=[f for f in fields if f[0]=="IN1"]
+    check(len(coverage)==1 and coverage[0][2]=="^CI Plan" and coverage[0][36]=="CI-POLICY"
+          and coverage[0][3]=="990001^^^CI-SECOND","Effective insurance excludes future coverage")
+    contacts=[f for f in fields if f[0]=="NK1"]
+    check(len(contacts)==1 and contacts[0][2]=="Legacy Emergency Contact" and contacts[0][5]=="555-0199^PRN^PH",
+          "Legacy emergency contact preserved without inferring relationship")
     for table,page_name in (("oei_hl7_outbound_log","hl7_log.php"),("oei_hl7_oru_outbound_log","hl7_oru_log.php"),("oei_hl7_mdm_outbound_log","hl7_mdm_log.php")):
         log_id=int(sql(f"SELECT MIN(id) FROM {table} WHERE facility_id={facility};"))
         response=page.request.get(MODULE+f"/{page_name}?facility_id={other}&raw={log_id}")

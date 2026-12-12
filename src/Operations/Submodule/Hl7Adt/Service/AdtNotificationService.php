@@ -141,6 +141,10 @@ final class AdtNotificationService
                     $episode['native_class_code']=$native['class_code'];
                     $episode['native_provider_id']=$native['provider_id'];
                     $episode['native_referring_provider_id']=$native['referring_provider_id'];
+                    if (in_array($eventCode,['A01','A03','A04','A08'],true)) {
+                        $episode['adt_supplemental'] = (new AdtSupplementalDataService())->load(
+                            $episode,$patient,$this->settings->all($facilityId));
+                    }
                 }
             }
             $builder = $this->makeBuilder($facilityId);
@@ -215,7 +219,7 @@ final class AdtNotificationService
         }
         $row = sqlQuery(
             "SELECT pid, pubpid, fname, lname, mname, suffix, title, DOB, sex, ss, phone_home, phone_cell, phone_biz,
-                    street, city, state, postal_code, country_code, language, status, race, ethnicity
+                    street, city, state, postal_code, country_code, language, status, race, ethnicity, contact_relationship, phone_contact
              FROM patient_data
              WHERE pid = ? LIMIT 1",
             [$pid]
