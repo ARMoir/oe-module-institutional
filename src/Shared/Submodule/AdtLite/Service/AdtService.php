@@ -82,6 +82,9 @@ final class AdtService
                 $location = $this->locations->findById($locationId);
             }
             if ($episode !== null) {
+                $episode['previous_location']=$previous;
+                $episode['event_datetime']=$now;
+                $episode['event_operator_id']=$userId;
                 $this->adt->notifyTransfer($episode, $facilityId, $location);
             }
         }

@@ -93,6 +93,7 @@ final class EpisodeRepository
             try {
                 $episode = $this->fetchOne($episodeId);
                 if ($episode !== null) {
+                    $episode['event_operator_id']=$userId;
                     $this->adt->notifyArrival($episode, $facilityId);
                 }
             } catch (\Throwable $e) {
@@ -122,6 +123,8 @@ final class EpisodeRepository
         if ($notify && $this->adt !== null && $statusCode !== 'WAITING') {
             $episode = $this->fetchOne($episodeId);
             if ($episode !== null) {
+                $episode['event_datetime']=$now;
+                $episode['event_operator_id']=$userId;
                 $this->adt->notifyUpdate($episode, (int)$episode['facility_id']);
             }
         }
@@ -143,7 +146,7 @@ final class EpisodeRepository
         sqlStatement("UPDATE oei_episode SET type = ?, last_status_update = ? WHERE id = ?", [$type, $now, $episodeId]);
     }
 
-    public function closeWithDisposition(int $episodeId, string $disposition, string $now): void
+    public function closeWithDisposition(int $episodeId, string $disposition, string $now, ?int $userId = null): void
     {
         if (!function_exists('sqlStatement')) {
             return;
@@ -161,6 +164,8 @@ final class EpisodeRepository
         if ($episode !== null && $this->adt !== null) {
             $episode['disposition'] = $disposition;
             $episode['end_datetime'] = $now;
+            $episode['event_datetime'] = $now;
+            $episode['event_operator_id'] = $userId;
             $this->adt->notifyDischarge($episode, (int)$episode['facility_id']);
         }
     }

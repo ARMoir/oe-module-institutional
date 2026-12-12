@@ -682,6 +682,25 @@ def main():
             drain()
             check(sql(f"SELECT event_type,status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
                   "A02\tSENT", "ED room assignment emits A02")
+            # Move from one known room to another, then verify both PL fields.
+            sql(f"INSERT INTO oei_location (facility_id,code,name,location_type,unit_name) "
+                f"VALUES ({facility},'CI-ROOM-2','CI Room 2','ROOM','CI ED');")
+            second_loc=sql(f"SELECT id FROM oei_location WHERE facility_id={facility} AND code='CI-ROOM-2';")
+            page.goto(board,wait_until="domcontentloaded")
+            row=page.locator("tr").filter(has=page.locator(f'input[name="episode_id"][value="{second[0]}"]'))
+            form=row.locator("form").filter(has=page.locator('input[name="action"][value="assign_location"]'))
+            form.locator('[name="location_id"]').select_option(second_loc)
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                form.locator("button").click()
+            drain()
+            msg=bytes.fromhex(sql(f"SELECT HEX(message_body) FROM oei_hl7_outbound_log WHERE episode_id={int(second[0])} AND event_type='A02' ORDER BY id DESC LIMIT 1;")).decode()
+            parts={line.split("|")[0]:line.split("|") for line in msg.split("\r") if line}
+            check(parts["PV1"][3]=="CI ED^CI-ROOM-2^^CI-FAC" and parts["PV1"][6]=="CI ED^CI-ROOM^^CI-FAC",
+                  "A02 reports new and prior assigned location")
+            check(parts["MSH"][17]=="UNICODE UTF-8" and len(parts["MSH"][6])==19,"ADT declares UTF-8 and offset")
+            check(parts["EVN"][5]!="","A02 records the operator")
+            # Deliberately separate the ED visit start from the actual OBS event.
+            sql(f"UPDATE oei_episode SET start_datetime=DATE_SUB(NOW(),INTERVAL 2 HOUR) WHERE id={int(second[0])};")
             row = page.locator("tr").filter(has=page.locator(f'input[name="episode_id"][value="{second[0]}"]'))
             form = row.locator("form").filter(has=page.locator('input[name="action"][value="start_obs"]'))
             with page.expect_navigation(wait_until="domcontentloaded"):
@@ -691,6 +710,10 @@ def main():
                   "A01\tSENT", "Observation start emits A01")
             check(sql(f"SELECT type FROM oei_episode WHERE id={int(second[0])};") == "OBS",
                   "Observation conversion preserves existing episode")
+            obs_msg=bytes.fromhex(sql(f"SELECT HEX(message_body) FROM oei_hl7_outbound_log WHERE episode_id={int(second[0])} AND event_type='A01' ORDER BY id DESC LIMIT 1;")).decode()
+            obs_fields={line.split("|")[0]:line.split("|") for line in obs_msg.split("\r") if line}
+            check(obs_fields["EVN"][6]!=obs_fields["PV1"][44] and obs_fields["EVN"][5]!="",
+                  "Observation conversion event timestamp differs from ED visit start and includes operator")
 
             # Opt in to pending events and drive existing planning screens.
             sql(f"""INSERT INTO oei_settings (facility_id,setting_key,setting_value,updated_datetime)

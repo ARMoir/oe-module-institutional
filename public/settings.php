@@ -170,7 +170,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
             $values[$k] = implode(',', array_intersect($supported, (array)($_POST[$k] ?? [])));
         } elseif ($k === 'hl7_event_codes') {
             continue;
-        } elseif (in_array($k, ['hl7_enabled'], true)) {
+        } elseif (in_array($k, ['hl7_enabled','hl7_include_ssn','hl7_include_race_ethnicity'], true)) {
             $values[$k] = isset($_POST[$k]) ? '1' : '0';
         } elseif ($k === 'hl7_ack_accepted_codes' && array_key_exists($k, $_POST)) {
             $codes = (string)$_POST[$k];
@@ -628,6 +628,19 @@ if (ob_get_level() > 0) {
                                     </div>
                                 </div>
 
+                                <div class="col-12">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="hl7_include_ssn" id="hl7_include_ssn"
+                                            value="1" <?= ($settings['hl7_include_ssn'] ?? '0') === '1' ? 'checked' : '' ?>>
+                                        <label class="form-check-label" for="hl7_include_ssn"><?= xlt('Include complete SSN in ADT PID-19 (requires approved receiver profile)') ?></label>
+                                    </div>
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="hl7_include_race_ethnicity" id="hl7_include_race_ethnicity"
+                                            value="1" <?= ($settings['hl7_include_race_ethnicity'] ?? '0') === '1' ? 'checked' : '' ?>>
+                                        <label class="form-check-label" for="hl7_include_race_ethnicity"><?= xlt('Include mapped race and ethnicity in ADT (requires approved receiver profile)') ?></label>
+                                    </div>
+                                    <div class="form-text"><?= xlt('Off by default; ORU and MDM do not inherit these sensitive fields.') ?></div>
+                                </div>
                                 <div class="col-12 col-md-4">
                                     <label class="form-label fw-semibold"><?= xlt('Processing ID') ?></label>
                                     <select name="hl7_processing_id" class="form-select">

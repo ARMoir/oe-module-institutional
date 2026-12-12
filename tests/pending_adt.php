@@ -28,7 +28,7 @@ foreach($cases as [$actual,$expected]) {
 }
 $builder=new AdtMessageBuilder(processingId:'T');
 $episode=['id'=>1,'pid'=>2,'type'=>'ED','pending_facility'=>'CI Facility'];
-$patient=['fname'=>'Synthetic','lname'=>'Test','street'=>'1 Test','city'=>'Test City','state'=>'MA','postal_code'=>'00000'];
+$patient=['fname'=>'Synthetic','lname'=>'Test','street'=>'1 Test','city'=>'Test City','state'=>'MA','postal_code'=>'00000','country_code'=>'USA'];
 foreach(['A14'=>'A05','A15'=>'A15','A16'=>'A16','A25'=>'A21','A26'=>'A21','A27'=>'A21'] as $event=>$structure){
  $msg=$builder->buildPending($event,$episode,$patient);
  $segments=explode("\r",$msg);

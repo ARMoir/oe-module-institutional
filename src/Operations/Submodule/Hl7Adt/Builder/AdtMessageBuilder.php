@@ -55,7 +55,9 @@ final class AdtMessageBuilder
         string $receivingFacility    = '',
         string $processingId         = 'P',
         string $assigningAuthority   = '',
-        string $assigningAuthorityOid = ''
+        string $assigningAuthorityOid = '',
+        private readonly bool $includeSsn = false,
+        private readonly bool $includeRaceEthnicity = false
     ) {
         $this->sendingApplication   = $sendingApplication;
         $this->sendingFacility      = $sendingFacility;
@@ -130,7 +132,7 @@ final class AdtMessageBuilder
 
     private function build(string $eventCode, array $episode, array $patient, ?array $location): string
     {
-        $now        = date('YmdHis');
+        $now        = date('YmdHisO');
         $msgCtrlId  = $this->generateMessageControlId();
         $eventTs    = $this->hl7Datetime($episode['event_datetime'] ??
             ($eventCode === 'A03' ? ($episode['end_datetime'] ?? null) :
@@ -139,7 +141,7 @@ final class AdtMessageBuilder
 
         $segments = [
             $this->msh($now, $eventCode, $msgCtrlId),
-            $this->evn($eventCode, $now, $eventTs),
+            $this->evn($eventCode, $now, $eventTs, $episode),
             $this->pid($pid, $patient, (string)($episode['id'] ?? '')),
             $this->pv1($eventCode, $episode, $location),
         ];
@@ -183,20 +185,22 @@ final class AdtMessageBuilder
             $controlId,                                    // MSH.10 control ID
             $this->processingId,                           // MSH.11
             self::HL7_VERSION,                             // MSH.12
+            '', '', '', '', '',                           // MSH.13-17
+            'UNICODE UTF-8',                               // MSH.18
         ]);
     }
 
     /** EVN — Event Type */
-    private function evn(string $eventCode, string $recordedTs, string $plannedTs): string
+    private function evn(string $eventCode, string $recordedTs, string $occurredTs, array $episode): string
     {
         return implode('|', [
             'EVN',
             $eventCode,     // EVN.1 event type code
             $recordedTs,    // EVN.2 recorded date/time
-            '',             // EVN.3 date/time planned event (optional)
+            $this->hl7Datetime($episode['planned_datetime'] ?? null), // EVN.3 only known planned time
             '',             // EVN.4 event reason code
-            '',             // EVN.5 operator ID
-            $plannedTs,     // EVN.6 event occurred
+            !empty($episode['event_operator_id']) ? $this->lookupProviderNpi((int)$episode['event_operator_id'], false) : '',
+            $occurredTs,    // EVN.6 event occurred
         ]);
     }
 
@@ -207,7 +211,9 @@ final class AdtMessageBuilder
         $lname = $this->esc($patient['lname'] ?? '');
         $dob   = $this->hl7Date($patient['DOB'] ?? null);
         $sex   = $this->mapSex($patient['sex'] ?? '');
-        $ss    = preg_replace('/\D/', '', (string)($patient['ss'] ?? ''));
+        $ss    = $this->includeSsn ? preg_replace('/\D/', '', (string)($patient['ss'] ?? '')) : '';
+        // PID-19 is a complete SSN only; never pad or invent a partial value.
+        if (strlen($ss) !== 9) { $ss = ''; }
 
         // Public MRN first; preserve leading zeros. Internal PID is PI, never MR.
         $identifiers = [];
@@ -223,17 +229,27 @@ final class AdtMessageBuilder
         // PID.5 — patient name: LastName^FirstName^Middle^Suffix^Prefix
         $name = rtrim(implode('^', [$lname, $fname,
             $this->esc((string)($patient['mname'] ?? '')),
-            $this->esc((string)($patient['suffix'] ?? ''))]), '^');
+            $this->esc((string)($patient['suffix'] ?? '')),
+            $this->esc((string)($patient['title'] ?? ''))]), '^');
 
         // PID.11 — address
         $street = $this->esc($patient['street'] ?? '');
         $city   = $this->esc($patient['city'] ?? '');
         $state  = $this->esc($patient['state'] ?? '');
         $zip    = $this->esc($patient['postal_code'] ?? '');
-        $addr   = $street . '^^' . $city . '^' . $state . '^' . $zip . '^USA';
+        $country = strtoupper(trim((string)($patient['country_code'] ?? '')));
+        $country = match($country) {'US'=>'USA','CA'=>'CAN','GB'=>'GBR','AU'=>'AUS','MX'=>'MEX',default=>$country};
+        if (!preg_match('/^[A-Z]{3}$/D',$country)) { $country=''; }
+        $addr = rtrim($street . '^^' . $city . '^' . $state . '^' . $zip . '^' . $country, '^');
 
-        // PID.13 — phone home
-        $phone  = preg_replace('/\D/', '', (string)($patient['phone_home'] ?? $patient['phone_cell'] ?? ''));
+        $home=$this->phone((string)($patient['phone_home']??''),'PRN','PH');
+        $cell=$this->phone((string)($patient['phone_cell']??''),'ORN','CP');
+        $work=$this->phone((string)($patient['phone_biz']??''),'WPN','PH');
+        $phone=implode('~',array_filter([$home,$cell],static fn($v)=>$v!==''));
+        $language=$this->listCode('language',(string)($patient['language']??''),'ISO639');
+        $marital=$this->listCode('marital',(string)($patient['status']??''),'HL70002');
+        $race=$this->includeRaceEthnicity?$this->listCode('race',(string)($patient['race']??''),'CDCREC'):'';
+        $ethnicity=$this->includeRaceEthnicity?$this->listCode('ethnicity',(string)($patient['ethnicity']??''),'CDCREC'):'';
 
         return implode('|', [
             'PID',
@@ -246,16 +262,19 @@ final class AdtMessageBuilder
             $dob,           // PID.7 DOB
             $sex,           // PID.8 sex
             '',             // PID.9 patient alias
-            '',             // PID.10 race
+            $race,          // PID.10 race (opt-in mapped value)
             $addr,          // PID.11 address
             '',             // PID.12 county code
             $phone,         // PID.13 phone home
-            '',             // PID.14 phone business
-            '',             // PID.15 language
-            '',             // PID.16 marital status
+            $work,          // PID.14 phone business
+            $language,      // PID.15 language
+            $marital,       // PID.16 marital status
             '',             // PID.17 religion
             $episodeId !== '' && $episodeId !== '0' ? $this->cx($episodeId, 'AN') : '', // PID.18: episode as local account surrogate
-            $ss,            // PID.19 SSN (last 4 or full depending on facility policy)
+            $ss,            // PID.19 explicit opt-in, complete SSN
+            '',             // PID.20 driver's license
+            '',             // PID.21 mother's identifier
+            $ethnicity,     // PID.22 ethnicity (opt-in mapped value)
         ]);
     }
 
@@ -263,17 +282,11 @@ final class AdtMessageBuilder
     private function pv1(string $eventCode, array $episode, ?array $location): string
     {
         // PV1.2 — patient class
-        $class = $this->mapEpisodeTypeToClass($episode['type'] ?? 'ED');
+        $class = $this->mapEpisodeTypeToClass((string)($episode['type'] ?? ''), (string)($episode['native_class_code'] ?? ''));
 
         // PV1.3 — assigned patient location: PointOfCare^Room^Bed^Facility^Status^Building^Floor
-        $poc   = '';
-        $room  = '';
-        $bed   = '';
-        if ($location) {
-            $poc  = $this->esc($location['unit_name'] ?? $location['code'] ?? '');
-            $room = $this->esc((string)($location['code'] ?? $location['name'] ?? ''));
-        }
-        $assignedLoc = $location ? $poc . '^' . $room . '^' . $bed . '^' . $this->esc($this->sendingFacility) : '';
+        $assignedLoc = $this->location($location);
+        $priorLoc = $eventCode === 'A02' ? $this->location($episode['previous_location'] ?? null) : '';
         // Receiving facility is a pending location, not the current room.
         $pendingLoc = in_array($eventCode, ['A15','A26'], true) && !empty($episode['pending_facility'])
             ? '^^^' . $this->esc((string)$episode['pending_facility']) : '';
@@ -283,7 +296,11 @@ final class AdtMessageBuilder
 
         // PV1.7 — attending doctor (if we have provider_user_id)
         $attending = '';
-        if (!empty($episode['provider_user_id'])) {
+        // Prefer a native encounter provider when available; do not treat an
+        // assigned staff member as attending merely because they are assigned.
+        if (!empty($episode['native_provider_id'])) {
+            $attending = $this->lookupProviderNpi((int)$episode['native_provider_id']);
+        } elseif (!array_key_exists('native_provider_id',$episode) && !empty($episode['provider_user_id'])) {
             $attending = $this->lookupProviderNpi((int)$episode['provider_user_id']);
         }
 
@@ -301,10 +318,7 @@ final class AdtMessageBuilder
         $admitDt = $this->hl7Datetime($episode['start_datetime'] ?? null);
 
         // PV1.45 — discharge date/time (A03 only)
-        $dischDt = '';
-        if ($eventCode === 'A03') {
-            $dischDt = $this->hl7Datetime($episode['end_datetime'] ?? null);
-        }
+        $dischDt = $this->hl7Datetime($episode['end_datetime'] ?? null);
 
         return implode('|', [
             'PV1',
@@ -313,7 +327,7 @@ final class AdtMessageBuilder
             $assignedLoc,    // PV1.3 assigned patient location
             $admitType,      // PV1.4 admission type
             '',              // PV1.5 preadmit number
-            '',              // PV1.6 prior patient location
+            $priorLoc,       // PV1.6 prior patient location
             $attending,      // PV1.7 attending doctor
             '',              // PV1.8 referring doctor
             '',              // PV1.9 consulting doctor
@@ -371,14 +385,13 @@ final class AdtMessageBuilder
     // Mapping helpers
     // -----------------------------------------------------------------------
 
-    private function mapEpisodeTypeToClass(string $type): string
+    private function mapEpisodeTypeToClass(string $type, string $nativeClass): string
     {
         return match (strtoupper($type)) {
-            'ED'    => 'E',   // Emergency
-            'OBS'   => 'O',   // Observation (outpatient in HL7 terms)
-            'BH'    => 'I',   // Inpatient (behavioral health admit)
-            'IP'    => 'I',
-            default => 'E',
+            'ED' => 'E', 'OBS' => 'O', 'IP' => 'I',
+            default => match(strtoupper($nativeClass)) {
+                'EMER'=>'E','IMP'=>'I','AMB'=>'O','PRENC'=>'P',default=>'U',
+            },
         };
     }
 
@@ -389,7 +402,7 @@ final class AdtMessageBuilder
             'OBS'   => 'OBS',
             'BH'    => 'PSY',
             'IP'    => '',
-            default => 'EMR',
+            default => '',
         };
     }
 
@@ -398,7 +411,7 @@ final class AdtMessageBuilder
         return match (strtoupper($mode)) {
             'EMS'       => 'E',   // Emergency
             'TRANSFER'  => 'T',   // Transfer
-            default     => 'E',   // Emergency (default for ED)
+            default     => '',    // do not infer admission type from missing arrival mode
         };
     }
 
@@ -415,13 +428,14 @@ final class AdtMessageBuilder
     {
         // HL7 discharge disposition table 0112
         return match (strtoupper($code)) {
-            'DISCHARGE'         => '01',  // Discharged to home
-            'ADMIT'             => '03',  // Admitted to this institution
-            'TRANSFER'          => '02',  // Discharged/transferred to another facility
-            'LWBS'              => '07',  // Left against medical advice
-            'ELOPE'             => '07',
-            'EXPIRE'            => '20',  // Expired
-            default             => '01',
+            'DISCHARGE_HOME'    => '01',  // explicitly home/self care
+            'ADMIT'             => '09',  // admitted as inpatient to this hospital
+            'SNF'               => '03',
+            'AMA'               => '07',
+            'EXPIRE','EXPIRED'   => '20',
+            // Generic DISCHARGE/TRANSFER, LWBS and ELOPE do not establish
+            // the destination or an against-medical-advice disposition.
+            default             => '',
         };
     }
 
@@ -429,7 +443,7 @@ final class AdtMessageBuilder
      * Look up provider NPI from OpenEMR users table.
      * Returns XCN with assigning authority (9) and identifier type (13).
      */
-    private function lookupProviderNpi(int $userId): string
+    private function lookupProviderNpi(int $userId, bool $preferNpi = true): string
     {
         if (!function_exists('sqlQuery')) {
             return '';
@@ -441,7 +455,7 @@ final class AdtMessageBuilder
         if (!$row) {
             return '';
         }
-        $npi   = $this->esc((string)($row['npi']   ?? ''));
+        $npi   = $preferNpi && preg_match('/^\d{10}$/D',(string)($row['npi']??'')) ? $this->esc((string)$row['npi']) : '';
         $lname = $this->esc((string)($row['lname']  ?? ''));
         $fname = $this->esc((string)($row['fname']  ?? ''));
         $xcn = array_fill(0, 13, '');
@@ -469,40 +483,71 @@ final class AdtMessageBuilder
         return $this->esc($identifier) . '^^^' . $this->authorityHd() . '^' . $type;
     }
 
-    /** Format SQL datetime to HL7 YYYYMMDDHHmmss */
+    private function location(?array $location): string
+    {
+        if (!$location) { return ''; }
+        $code=(string)($location['code']??$location['current_code']??$location['location_code']??'');
+        $name=(string)($location['name']??$location['current_name']??'');
+        $room=$this->esc($code!==''?$code:$name);
+        if ($room==='') { return ''; }
+        $unit=trim((string)($location['unit_name']??''));
+        return $this->esc($unit!==''?$unit:$room).'^'.$room.'^^'.$this->esc($this->sendingFacility);
+    }
+
+    // XTN.1 (legacy number) plus use/equipment. Preserve country prefixes,
+    // extension and punctuation instead of guessing an area/country code.
+    private function phone(string $value,string $use,string $equipment): string
+    {
+        $value=trim($value);
+        return $value===''?'':$this->esc($value).'^'.$use.'^'.$equipment;
+    }
+
+    // Use only active native list metadata; no inferred race/ethnicity from name
+    // or language. Ambiguous/multiple stored options are not guessed.
+    private function listCode(string $list,string $value,string $system): string
+    {
+        $value=trim($value);
+        if ($value==='' || !function_exists('sqlQuery')) { return ''; }
+        $row=sqlQuery("SELECT title,notes FROM list_options WHERE list_id=? AND option_id=? AND activity=1 LIMIT 1",[$list,$value]);
+        if (!$row) { return ''; }
+        $code=trim((string)($row['notes']??''));
+        $valid=match($list) {
+            'language'=>preg_match('/^[a-z]{2,3}$/D',$code),
+            'marital'=>preg_match('/^[A-Z]$/D',$code),
+            'race','ethnicity'=>preg_match('/^\d{4}-\d$/D',$code),
+            default=>false
+        };
+        return $valid?$this->esc($code).'^'.$this->esc((string)$row['title']).'^'.$system:'';
+    }
+
+    /** Format SQL datetime to HL7 YYYYMMDDHHmmss with runtime timezone offset. */
     private function hl7Datetime(?string $dt): string
     {
-        if (!$dt) {
-            return '';
-        }
-        $ts = strtotime($dt);
-        return $ts ? date('YmdHis', $ts) : '';
+        if (!$dt || str_starts_with($dt,'0000-00-00')) { return ''; }
+        try { return (new \DateTimeImmutable($dt))->format('YmdHisO'); }
+        catch (\Exception) { return ''; }
     }
 
     /** Format SQL date to HL7 YYYYMMDD */
     private function hl7Date(?string $d): string
     {
-        if (!$d) {
-            return '';
-        }
-        $ts = strtotime($d);
-        return $ts ? date('Ymd', $ts) : '';
+        if (!$d || str_starts_with($d,'0000-00-00')) { return ''; }
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/D',$d) && checkdate((int)substr($d,5,2),(int)substr($d,8,2),(int)substr($d,0,4))
+            ? str_replace('-','',$d) : '';
     }
 
     /** Escape HL7 special characters in a field value. */
     private function esc(string $val): string
     {
-        return str_replace(
-            ['\\',   '|',    '^',    '~',    '&'],
-            ['\E\\', '\F\\', '\S\\', '\R\\', '\T\\'],
-            $val
-        );
+        // Prevent embedded segment/framing controls in demographic fields.
+        $val=preg_replace('/[\x00-\x1f\x7f]/',' ',$val)??'';
+        return strtr($val,['\\'=>'\\E\\','|'=>'\\F\\','^'=>'\\S\\','~'=>'\\R\\','&'=>'\\T\\']);
     }
 
     /** Generate a unique message control ID. */
     private function generateMessageControlId(): string
     {
-        return 'OEI' . date('YmdHis') . sprintf('%04d', random_int(0, 9999));
+        return bin2hex(random_bytes(10));
     }
 }
 

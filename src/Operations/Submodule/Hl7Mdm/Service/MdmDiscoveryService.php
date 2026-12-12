@@ -85,6 +85,7 @@ final class MdmDiscoveryService
     {
         $rows=QueryUtils::fetchRecordsNoLog(
             "SELECT e.*,f.facility_id AS native_facility,f.sensitivity,
+                 f.class_code AS native_class_code,f.provider_id AS native_provider_id,
                  (SELECT COUNT(*) FROM forms x WHERE x.formdir='clinical_notes' AND x.form_id=?
                    AND x.pid=e.pid AND x.encounter=e.eid AND x.deleted=0) AS native_form_count
              FROM oei_episode e JOIN form_encounter f ON f.pid=e.pid AND f.encounter=e.eid

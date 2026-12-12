@@ -69,6 +69,8 @@ final class ObsService
         if ($this->adt !== null) {
             $episode = $this->episodes->fetchOne($episodeId);
             if ($episode !== null) {
+                $episode['event_datetime']=$now;
+                $episode['event_operator_id']=$userId;
                 $this->adt->notifyAdmit($episode, $facilityId);
             }
         }

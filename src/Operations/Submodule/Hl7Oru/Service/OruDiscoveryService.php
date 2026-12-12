@@ -63,10 +63,11 @@ final class OruDiscoveryService
         // Resolve the native encounter and institutional episode together;
         // ambiguous links are not exported. The report is scoped to the facility.
         $episodes = QueryUtils::fetchRecordsNoLog(
-            "SELECT e.*,o.activity AS order_active,o.order_status
+            "SELECT e.*,o.activity AS order_active,o.order_status,
+                    f.class_code AS native_class_code,f.provider_id AS native_provider_id
              FROM procedure_report r JOIN procedure_order o ON o.procedure_order_id=r.procedure_order_id
              JOIN oei_episode e ON e.pid=o.patient_id AND e.eid=o.encounter_id
-             JOIN form_encounter f ON f.pid=e.pid AND f.encounter=e.eid
+             JOIN form_encounter f ON f.pid=e.pid AND f.encounter=e.eid AND f.facility_id=e.facility_id
              WHERE r.procedure_report_id=? AND e.eid>0 AND o.procedure_order_type='laboratory_test' LIMIT 2",[$report]);
         if (count($episodes)!==1 || (int)$episodes[0]['facility_id']!==$facility) { return; }
         $episode=$episodes[0];

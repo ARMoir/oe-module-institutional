@@ -134,6 +134,15 @@ final class AdtNotificationService
                     [$eid, $facilityId]
                 ) ?: null;
             }
+            if (function_exists('sqlQuery') && !empty($episode['eid'])) {
+                $native=sqlQuery("SELECT class_code,provider_id,referring_provider_id FROM form_encounter WHERE pid=? AND encounter=? AND facility_id=? LIMIT 1",
+                    [$pid,(int)$episode['eid'],$facilityId]);
+                if ($native) {
+                    $episode['native_class_code']=$native['class_code'];
+                    $episode['native_provider_id']=$native['provider_id'];
+                    $episode['native_referring_provider_id']=$native['referring_provider_id'];
+                }
+            }
             $builder = $this->makeBuilder($facilityId);
             $message = match ($eventCode) {
                 'A01' => $builder->buildA01($episode, $patient, $location),
@@ -192,7 +201,9 @@ final class AdtNotificationService
             $this->settings->get($facilityId, 'hl7_receiving_facility') ?: '',
             $this->settings->get($facilityId, 'hl7_processing_id')      ?: 'P',
             $identity['authority'],
-            $identity['oid']
+            $identity['oid'],
+            $this->settings->get($facilityId,'hl7_include_ssn')==='1',
+            $this->settings->get($facilityId,'hl7_include_race_ethnicity')==='1'
         );
     }
 
@@ -203,8 +214,8 @@ final class AdtNotificationService
             return null;
         }
         $row = sqlQuery(
-            "SELECT pid, pubpid, fname, lname, mname, suffix, DOB, sex, ss, phone_home, phone_cell,
-                    street, city, state, postal_code
+            "SELECT pid, pubpid, fname, lname, mname, suffix, title, DOB, sex, ss, phone_home, phone_cell, phone_biz,
+                    street, city, state, postal_code, country_code, language, status, race, ethnicity
              FROM patient_data
              WHERE pid = ? LIMIT 1",
             [$pid]

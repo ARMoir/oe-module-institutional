@@ -67,6 +67,8 @@ final class SettingsRepository
             'hl7_receiving_app'           => '',
             'hl7_receiving_facility'      => '',
             'hl7_processing_id'           => 'T',
+            'hl7_include_ssn'             => '0',
+            'hl7_include_race_ethnicity'  => '0',
 
             // Independent outbound laboratory interface
             'hl7_oru_enabled'             => '0',

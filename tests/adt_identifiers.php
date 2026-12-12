@@ -51,3 +51,65 @@ unset($noAccount['id']);
 $noAccountPid = explode('|', explode("\r", $builder->buildA08($noAccount, $patient))[2]);
 assertSameValue('', $noAccountPid[18]);
 echo "PASS: native MRN, local patient and encounter identifiers, facility defaults, OID and A08 visit context\n";
+
+date_default_timezone_set('America/New_York');
+function sqlQuery(string $sql,array $binds): ?array {
+    if (str_contains($sql,'FROM list_options')) {
+        return match(implode(':',$binds)) {
+            'language:english'=>['title'=>'English','notes'=>'en'],
+            'marital:married'=>['title'=>'Married','notes'=>'M'],
+            'race:white'=>['title'=>'White','notes'=>'2106-3'],
+            'ethnicity:not_hisp_or_latin'=>['title'=>'Not Hispanic or Latino','notes'=>'2186-5'],
+            default=>null
+        };
+    }
+    if (str_contains($sql,'FROM users')) { return ['fname'=>'Synthetic','lname'=>'Operator','npi'=>'1234567890']; }
+    return null;
+}
+function parts(string $message): array {
+    $result=[];
+    foreach (explode("\r",trim($message,"\r")) as $line) {
+        $f=explode('|',$line);$result[$f[0]]=$f;
+    }
+    return $result;
+}
+$p=array_replace($patient,['street'=>'1 Test','country_code'=>'CA','phone_home'=>'',
+    'phone_cell'=>'+1 555 0101','phone_biz'=>'555-0202 ext 9','language'=>'english','status'=>'married',
+    'race'=>'white','ethnicity'=>'not_hisp_or_latin','ss'=>'111-22-3333','title'=>'Dr']);
+$ep=array_replace($episode,['start_datetime'=>'2026-07-01 09:00:00','event_datetime'=>'2026-07-01 11:15:00',
+    'planned_datetime'=>'2026-07-01 14:00:00','event_operator_id'=>7,
+    'previous_location'=>['unit_name'=>'ED','current_code'=>'OLD'],
+    'native_provider_id'=>8]);
+$r=parts($builder->buildA02($ep,$p,$location));
+assertSameValue('UNICODE UTF-8',$r['MSH'][17]);
+assertSameValue('20260701111500-0400',$r['EVN'][6]);
+assertSameValue('20260701140000-0400',$r['EVN'][3]);
+assertSameValue('7',explode('^',$r['EVN'][5])[0]);
+assertSameValue('PRN',explode('^',$r['EVN'][5])[12]);
+assertSameValue('ED^OLD^^ED1',$r['PV1'][6]);
+assertSameValue('ED^ROOM01^^ED1',$r['PV1'][3]);
+assertSameValue('20260701090000-0400',$r['PV1'][44]);
+assertSameValue('CAN',explode('^',$r['PID'][11])[5]);
+assertSameValue('+1 555 0101^ORN^CP',$r['PID'][13]);
+assertSameValue('555-0202 ext 9^WPN^PH',$r['PID'][14]);
+assertSameValue('en^English^ISO639',$r['PID'][15]);
+assertSameValue('M^Married^HL70002',$r['PID'][16]);
+assertSameValue('',$r['PID'][19]);
+assertSameValue('',$r['PID'][10]);
+assertSameValue('',$r['PID'][22]);
+assertSameValue('1234567890',explode('^',$r['PV1'][7])[0]);
+assertSameValue('NPI',explode('^',$r['PV1'][7])[12]);
+$opt=new AdtMessageBuilder(includeSsn:true,includeRaceEthnicity:true);
+$r=parts($opt->buildA04($ep,$p));
+assertSameValue('111223333',$r['PID'][19]);
+assertSameValue('2106-3^White^CDCREC',$r['PID'][10]);
+assertSameValue('2186-5^Not Hispanic or Latino^CDCREC',$r['PID'][22]);
+assertSameValue('',parts($opt->buildA04($ep,array_replace($p,['ss'=>'3333'])))['PID'][19]);
+foreach (['ADMIT'=>'09','SNF'=>'03','DISCHARGE_HOME'=>'01','AMA'=>'07','EXPIRE'=>'20','TRANSFER'=>'','DISCHARGE'=>'','LWBS'=>'','UNKNOWN'=>''] as $disposition=>$expected) {
+    $r=parts($builder->buildA03(array_replace($ep,['disposition'=>$disposition,'end_datetime'=>'2026-07-01 13:00:00']),$p));
+    assertSameValue($expected,$r['PV1'][36]);
+}
+assertSameValue('U',parts($builder->buildA08(array_replace($ep,['type'=>'AL']),$p))['PV1'][2]);
+assertSameValue('O',parts($builder->buildA01(array_replace($ep,['type'=>'OBS']),$p))['PV1'][2]);
+assertSameValue('',parts($builder->buildA08($ep,array_replace($p,['country_code'=>''])))['PID'][11] === '1 Test' ? '' : explode('^',parts($builder->buildA08($ep,array_replace($p,['country_code'=>''])))['PID'][11])[5]??'');
+echo "PASS: timezone, event operator, prior location, contacts, consent-controlled demographics, disposition and class\n";

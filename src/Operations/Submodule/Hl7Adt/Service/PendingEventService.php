@@ -36,7 +36,7 @@ final class PendingEventService
             $events[] = [$old === 'A14' ? 'A27' : 'A25', []];
         }
         if ($new !== null) {
-            $events[] = [$new, ['event_datetime'=>$after['decision_datetime'] ?? null]];
+            $events[] = [$new, ['event_datetime'=>$after['decision_datetime'] ?? null,'event_operator_id'=>$after['updated_by_user_id']??null]];
         }
         return $events;
     }
@@ -57,7 +57,7 @@ final class PendingEventService
             $events[] = ['A26',['pending_facility'=>$oldTarget]];
         }
         if ($new && (!$old || $oldTarget !== $newTarget)) {
-            $events[] = ['A15',['pending_facility'=>$newTarget,'event_datetime'=>$after['requested_datetime'] ?? null]];
+            $events[] = ['A15',['pending_facility'=>$newTarget,'event_datetime'=>$after['requested_datetime'] ?? null,'event_operator_id'=>$after['updated_by_user_id']??null]];
         }
         return $events;
     }
