@@ -27,7 +27,7 @@ if (!$manifest->featureEnabled('intake')) {
     die(xlt("Institutional Intake is disabled by manifest"));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
 
 $episodeRepo = new EpisodeRepository();
@@ -169,7 +169,7 @@ $href = institutional_bootstrap5_href($manifest);
             </div>
             <div class="col-12 col-md-8 d-flex align-items-center">
               <span class="text-muted small">
-                <?= xlt("This creates an ED episode, sets initial status WAITING, and redirects to the ED Board.") ?>
+                <?= xlt("This creates a native encounter and linked ED episode, sets initial status WAITING, and redirects to the ED Board.") ?>
               </span>
             </div>
           </div>

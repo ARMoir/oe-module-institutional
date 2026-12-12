@@ -46,11 +46,16 @@ final class IntakeController
             $triageNote   = trim((string)($_POST['triage_note'] ?? '')) ?: null;
 
             if ($pid > 0) {
-                $episodeId = $this->intake->createEpisode($pid, $facilityId, $arrivalMode, $esi, $chief, $triageNote, $userId);
-                header("Location: ed_board.php?facility_id=" . urlencode((string)$facilityId) . "&new_episode=" . (int)$episodeId);
-                exit;
+                try {
+                    $episodeId = $this->intake->createEpisode($pid, $facilityId, $arrivalMode, $esi, $chief, $triageNote, $userId);
+                    header("Location: ed_board.php?facility_id=" . urlencode((string)$facilityId) . "&new_episode=" . (int)$episodeId);
+                    exit;
+                } catch (\Throwable $e) {
+                    $message = xlt('Unable to register patient. Check permissions, facility and existing episodes.');
+                }
+            } else {
+                $message = xlt('Please select a patient.');
             }
-            $message = xlt('Please select a patient.');
         }
 
         return [

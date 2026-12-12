@@ -14,6 +14,10 @@
 
 namespace OpenEMR\Modules\Institutional\Core\Repository;
 
+use OpenEMR\Common\Acl\AclMain;
+use OpenEMR\Common\Database\QueryUtils;
+use OpenEMR\Modules\Institutional\Core\Service\NativeEncounterService;
+use OpenEMR\Services\EncounterService;
 use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\AdtNotificationService;
 
 final class EpisodeRepository
@@ -24,33 +28,75 @@ final class EpisodeRepository
     {
     }
 
-    public function createArrival(int $pid, int $facilityId, ?string $chiefComplaint, ?int $esi, ?int $userId): int
-    {
-        $now = date('Y-m-d H:i:s');
-
-        if (!function_exists('sqlStatement') || !function_exists('sqlQuery')) {
-            return 0;
+    public function createArrival(
+        int $pid, int $facilityId, ?string $chiefComplaint, ?int $esi, ?int $userId,
+        ?string $arrivalMode = null, ?string $triageNote = null
+    ): int {
+        if ($pid <= 0 || $facilityId <= 0) {
+            throw new \RuntimeException(xlt('Select a patient and facility.'));
         }
+        $native = new NativeEncounterService();
+        $native->checkPermission($userId);
+        // Instantiate before the transaction; core may initialize missing UUIDs.
+        $encounters = new EncounterService();
+        $episodeId = QueryUtils::inTransaction(function () use (
+            $pid, $facilityId, $chiefComplaint, $esi, $userId, $arrivalMode, $triageNote, $native, $encounters
+        ): int {
+            // Serialize both registration paths for this patient. An active
+            // ED/OBS episode at this facility must be resolved on the board.
+            $patient = QueryUtils::querySingleRow(
+                'SELECT pid, uuid, squad FROM patient_data WHERE pid = ? FOR UPDATE',
+                [$pid]
+            );
+            if (!$patient) {
+                throw new \RuntimeException(xlt('Patient not found.'));
+            }
+            $squad = (string)($patient['squad'] ?? '');
+            if ($squad !== '' && !AclMain::aclCheckCore('squads', $squad)) {
+                throw new \RuntimeException(xlt('New encounters not authorized.'));
+            }
+            if (QueryUtils::querySingleRow(
+                "SELECT id FROM oei_episode WHERE pid = ? AND facility_id = ?
+                    AND status = 'ACTIVE' AND type IN ('ED', 'OBS') LIMIT 1 FOR UPDATE",
+                [$pid, $facilityId]
+            )) {
+                throw new \RuntimeException(xlt('An active ED or observation episode already exists at this facility. Use the tracking board.'));
+            }
 
-        sqlStatement(
-            "INSERT INTO oei_episode (pid, facility_id, type, start_datetime, chief_complaint, acuity_esi, last_status_update)
-             VALUES (?, ?, 'ED', ?, ?, ?, ?)",
-            [$pid, $facilityId, $now, $chiefComplaint, $esi, $now]
-        );
+            $now = date('Y-m-d H:i:s');
+            $eid = $native->create($encounters, $patient, $facilityId, $now, $chiefComplaint, (int)$userId);
+            $id = (int)QueryUtils::sqlInsert(
+                "INSERT INTO oei_episode
+                    (pid, eid, facility_id, type, start_datetime, chief_complaint, acuity_esi,
+                     arrival_mode, triage_note, last_status_update, created_by_user_id, created_datetime)
+                 VALUES (?, ?, ?, 'ED', ?, ?, ?, ?, ?, ?, ?, ?)",
+                [$pid, $eid, $facilityId, $now, $chiefComplaint, $esi,
+                 $arrivalMode, $triageNote, $now, $userId, $now]
+            );
+            if ($id <= 0) {
+                throw new \RuntimeException(xlt('Unable to create the ED episode.'));
+            }
+            QueryUtils::sqlStatementThrowException(
+                "INSERT INTO oei_episode_status_history (episode_id, status_code, set_by_user_id, set_datetime, note)
+                 VALUES (?, 'WAITING', ?, ?, NULL)",
+                [$id, $userId, $now]
+            );
+            return $id;
+        });
 
-        $idRow = sqlQuery("SELECT LAST_INSERT_ID() AS id");
-        $episodeId = (int)($idRow['id'] ?? 0);
-
-        $this->appendStatusHistory($episodeId, 'WAITING', $userId, null, $now);
-
-        // ── A04 Register ─────────────────────────────────────────────────────
-        if ($episodeId > 0 && $this->adt !== null) {
-            $episode = $this->fetchOne($episodeId);
-            if ($episode !== null) {
-                $this->adt->notifyArrival($episode, $facilityId);
+        // Do not publish A04 until the encounter and episode are committed.
+        if ($this->adt !== null) {
+            try {
+                $episode = $this->fetchOne($episodeId);
+                if ($episode !== null) {
+                    $this->adt->notifyArrival($episode, $facilityId);
+                }
+            } catch (\Throwable $e) {
+                // A notification failure must not report a committed arrival as
+                // failed or encourage the operator to register it again.
+                error_log('Institutional: A04 notification failed after ED registration.');
             }
         }
-
         return $episodeId;
     }
 

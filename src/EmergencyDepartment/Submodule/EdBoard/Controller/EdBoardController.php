@@ -78,7 +78,15 @@ final class EdBoardController
                 $esiRaw = trim((string)($_POST['acuity_esi'] ?? ''));
                 $esi = is_numeric($esiRaw) ? (int)$esiRaw : null;
                 if ($pid > 0) {
-                    $this->episodes->createArrival($pid, $facilityId, $chief, $esi, $userId);
+                    try {
+                        $this->episodes->createArrival($pid, $facilityId, $chief, $esi, $userId);
+                    } catch (\RuntimeException $e) {
+                        // Display only our workflow errors; unexpected database
+                        // exceptions may contain sensitive query details.
+                        Flash::addError(xlt('Unable to register patient. Check permissions, facility and existing episodes.'));
+                    } catch (\Throwable $e) {
+                        Flash::addError(xlt('Unable to register patient.'));
+                    }
                 }
                 break;
 
