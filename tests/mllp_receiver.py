@@ -1,0 +1,34 @@
+"""Disposable synthetic MLLP receiver for installed OpenEMR acceptance."""
+import socketserver
+
+
+class Handler(socketserver.BaseRequestHandler):
+    def handle(self):
+        self.request.settimeout(5)
+        data = b""
+        while not data.endswith(b"\x1c\r"):
+            chunk = self.request.recv(4096)
+            if not chunk:
+                return
+            data += chunk
+            if len(data) > 1024 * 1024:
+                return
+        if not data.startswith(b"\x0bMSH|"):
+            return
+        msh = data[1:].split(b"\r", 1)[0].split(b"|")
+        if len(msh) < 12 or msh[10] != b"T":
+            return
+        control_id = msh[9]
+        ack = (b"MSH|^~\\&|CI|TEST|OE|TEST|||" + b"ACK|CI-ACK|T|2.5.1\r"
+               + b"MSA|AA|" + control_id + b"\r")
+        self.request.sendall(b"\x0b" + ack + b"\x1c\r")
+
+
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+if __name__ == "__main__":
+    with Server(("0.0.0.0", 2575), Handler) as server:
+        server.serve_forever()

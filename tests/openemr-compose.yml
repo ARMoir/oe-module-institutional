@@ -30,3 +30,14 @@ services:
       timeout: 5s
       retries: 30
       start_period: 120s
+
+  hl7-receiver:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/opt/receiver.py"]
+    volumes:
+      - ./mllp_receiver.py:/opt/receiver.py:ro
+    healthcheck:
+      test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 2575), 2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 20

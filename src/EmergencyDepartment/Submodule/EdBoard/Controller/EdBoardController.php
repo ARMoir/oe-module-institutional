@@ -71,6 +71,19 @@ final class EdBoardController
         $eid = ctype_digit($eidRaw) && $eidRaw !== '' ? (int)$eidRaw : null;
         $now = date('Y-m-d H:i:s');
 
+        // Do not mutate or publish another facility's episode from this board.
+        if (in_array($action, ['stamp_room', 'stamp_provider', 'assign_location',
+            'set_status', 'start_obs', 'set_disposition'], true)) {
+            $episode = $episodeId > 0 ? $this->episodes->fetchOne($episodeId) : null;
+            if (!$episode || (int)$episode['facility_id'] !== $facilityId ||
+                $episode['status'] !== 'ACTIVE') {
+                Flash::addError(xlt('Select an active episode at this facility.'));
+                return;
+            }
+            $pid = (int)$episode['pid'];
+            $eid = !empty($episode['eid']) ? (int)$episode['eid'] : null;
+        }
+
         switch ($action) {
             case 'arrival':
                 $pid = (int)($_POST['pid'] ?? 0);

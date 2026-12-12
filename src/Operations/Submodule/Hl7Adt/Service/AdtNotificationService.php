@@ -97,11 +97,6 @@ final class AdtNotificationService
         int    $facilityId,
         ?array $location = null
     ): void {
-        // Enabled check — fail silent and fast
-        if ($this->settings->get($facilityId, 'hl7_enabled') !== '1') {
-            return;
-        }
-
         $pid = (int)($episode['pid'] ?? 0);
         $eid = (int)($episode['id'] ?? 0);
         if ($pid <= 0 || $eid <= 0) {
@@ -109,6 +104,11 @@ final class AdtNotificationService
         }
 
         try {
+            // Keep configuration and delivery failures inside the boundary.
+            if ((int)($episode['facility_id'] ?? 0) !== $facilityId ||
+                $this->settings->get($facilityId, 'hl7_enabled') !== '1') {
+                return;
+            }
             $patient = $this->fetchPatient($pid);
             if ($patient === null) {
                 return;
@@ -128,14 +128,18 @@ final class AdtNotificationService
 
         } catch (\Throwable $e) {
             // Log the failure without rethrowing — never block clinical workflow
-            $this->log->record(
-                $eid, $pid, $facilityId,
-                $eventCode,
-                'INTERNAL', 'N/A',
-                '',
-                'ERROR', null,
-                substr($e->getMessage(), 0, 1000)
-            );
+            try {
+                $this->log->record(
+                    $eid, $pid, $facilityId,
+                    $eventCode,
+                    'INTERNAL', 'N/A',
+                    '',
+                    'ERROR', null,
+                    substr($e->getMessage(), 0, 1000)
+                );
+            } catch (\Throwable) {
+                error_log('Institutional: unable to record HL7 delivery failure.');
+            }
         }
     }
 

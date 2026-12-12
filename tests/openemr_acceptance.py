@@ -58,6 +58,31 @@ def main():
     sql("""INSERT INTO patient_data (pid,pubpid,fname,lname,DOB,sex)
            VALUES (910001,'CI-910001','Quick','Synthetic','1990-01-01','Male'),
                   (910002,'CI-910002','Intake','Synthetic','1991-01-01','Female');""")
+    # Real MLLP receiver on the isolated Compose network. Test processing only.
+    sql(f"""INSERT INTO oei_settings (facility_id, setting_key, setting_value, updated_datetime)
+           VALUES ({facility},'hl7_enabled','1',NOW()),
+                  ({facility},'hl7_transport','MLLP',NOW()),
+                  ({facility},'hl7_mllp_host','hl7-receiver',NOW()),
+                  ({facility},'hl7_mllp_port','2575',NOW()),
+                  ({facility},'hl7_processing_id','T',NOW())
+           ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value);""")
+
+    def events(pid):
+        rows = sql(f"""SELECT event_type, status, HEX(message_body), HEX(ack_body)
+                       FROM oei_hl7_outbound_log WHERE pid={int(pid)} ORDER BY id;""")
+        result = []
+        for row in rows.splitlines():
+            event, status, message_hex, ack_hex = row.split("\t")
+            check(status == "SENT", f"{event} delivered successfully")
+            message = bytes.fromhex(message_hex).decode()
+            ack = bytes.fromhex(ack_hex).decode()
+            msh = message.split("\r")[0].split("|")
+            check(msh[8].split("^")[1] == event and msh[10] == "T",
+                  f"{event} message type and test processing ID")
+            check(f"MSA|AA|{msh[9]}\r" in ack, f"{event} ACK matches message control ID")
+            result.append(event)
+        return result
+
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         context = browser.new_context(ignore_https_errors=True)
@@ -91,6 +116,19 @@ def main():
                   "Native encounter linkage, class and facility match")
             quick_arrival(pids[0])
             check(counts(pids[0]) == (1, 1, 1, 1), "Duplicate Quick Arrival creates no additional records")
+            check(events(pids[0]) == ["A04"], "Quick Arrival publishes exactly one A04, including duplicate submission")
+            
+            # Exercise the board's actual status and disposition forms.
+            row = page.locator("tr").filter(has=page.locator(f'input[name="episode_id"][value="{first[0]}"]'))
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                row.locator('button[name="action"][value="stamp_provider"]').click()
+            check(events(pids[0]) == ["A04", "A08"], "Provider status emits A08")
+            row = page.locator("tr").filter(has=page.locator(f'input[name="episode_id"][value="{first[0]}"]'))
+            form = row.locator("form").filter(has=page.locator('input[name="action"][value="set_disposition"]'))
+            form.locator('[name="disposition"]').select_option("DISCHARGE")
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                form.locator("button").click()
+            check(events(pids[0]) == ["A04", "A08", "A03"], "Discharge emits A03")
 
             page.goto(intake, wait_until="domcontentloaded")
             page.locator(f'input[type="radio"][name="pid"][value="{pids[1]}"]').check()
@@ -107,6 +145,11 @@ def main():
                   "Episode Intake has a valid native chart link")
             check(sql(f"SELECT arrival_mode,triage_note FROM oei_episode WHERE pid={pids[1]};") ==
                   "EMS\tSynthetic triage note", "Episode Intake retains submitted metadata")
+            check(events(pids[1]) == ["A04"], "Episode Intake emits A04")
+            sql(f"UPDATE oei_settings SET setting_value='0' WHERE facility_id={facility} AND setting_key='hl7_enabled';")
+            quick_arrival(pids[0])
+            check(counts(pids[0]) == (2, 2, 2, 2), "Registration still works with HL7 disabled")
+            check(events(pids[0]) == ["A04", "A08", "A03"], "Disabled HL7 emits no additional message")
         except Exception:
             page.screenshot(path="acceptance-failure.png", full_page=True)
             raise

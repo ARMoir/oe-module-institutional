@@ -27,6 +27,8 @@ if (!class_exists('OpenEMR\\Modules\\Institutional\\Submodule\\Disposition\\Repo
 use OpenEMR\Common\Csrf\CsrfUtils;
 use OpenEMR\Common\Session\SessionWrapperFactory;
 use OpenEMR\Modules\Institutional\Core\Repository\EpisodeRepository;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Repository\Hl7OutboundLogRepository;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\AdtNotificationService;
 use OpenEMR\Modules\Institutional\Core\Service\AuditService;
 use OpenEMR\Modules\Institutional\Core\Ui\Flash;
 use OpenEMR\Modules\Institutional\EmergencyDepartment\Submodule\EdBoard\Controller\EdBoardController;
@@ -66,7 +68,11 @@ if ($manifest->featureEnabled('obs_protocols')) {
     }
 }
 
-$episodeRepo = new EpisodeRepository();
+// The notifier also checks the episode facility's hl7_enabled setting.
+$adtNotifier = $manifest->featureEnabled('hl7_adt')
+    ? new AdtNotificationService(new SettingsRepository(), new Hl7OutboundLogRepository())
+    : null;
+$episodeRepo = new EpisodeRepository($adtNotifier);
 $locationRepo = new LocationRepository();
 $historyRepo = new LocationHistoryRepository();
 
