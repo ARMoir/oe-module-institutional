@@ -80,12 +80,12 @@ final class EdBoardController
                 if ($pid > 0) {
                     try {
                         $this->episodes->createArrival($pid, $facilityId, $chief, $esi, $userId);
-                    } catch (\RuntimeException $e) {
-                        // Display only our workflow errors; unexpected database
-                        // exceptions may contain sensitive query details.
-                        Flash::addError(xlt('Unable to register patient. Check permissions, facility and existing episodes.'));
                     } catch (\Throwable $e) {
-                        Flash::addError(xlt('Unable to register patient.'));
+                        // Record diagnostic location without logging patient data
+                        // or exception messages that may contain SQL parameters.
+                        error_log(sprintf('Institutional ED registration failed: %s at %s:%d',
+                            get_class($e), basename($e->getFile()), $e->getLine()));
+                        Flash::addError(xlt('Unable to register patient. Check permissions, facility and existing episodes.'));
                     }
                 }
                 break;

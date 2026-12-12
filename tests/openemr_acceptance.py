@@ -83,7 +83,9 @@ def main():
                     form.locator("button").click()
 
             quick_arrival(pids[0])
-            check(counts(pids[0]) == (1, 1, 1, 1), "Quick Arrival creates native encounter, chart form, episode and WAITING status")
+            actual = counts(pids[0])
+            print(f"Quick Arrival row counts (encounter, form, episode, WAITING): {actual}", flush=True)
+            check(actual == (1, 1, 1, 1), "Quick Arrival creates native encounter, chart form, episode and WAITING status")
             first = linked(pids[0], facility)
             check(len(first) == 5 and first[1] == first[2] and int(first[3]) == facility and first[4] == "EMER",
                   "Native encounter linkage, class and facility match")
