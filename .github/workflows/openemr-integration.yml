@@ -59,7 +59,7 @@ jobs:
           docker compose -f tests/openemr-compose.yml cp "$stage/oe-module-institutional" openemr:"$(dirname "$module")/"
           docker compose -f tests/openemr-compose.yml exec -T openemr test -f "$module/vendor/autoload.php"
           for operation in discover install enable list; do
-            docker compose -f tests/openemr-compose.yml exec -T -w /var/www/localhost/htdocs/openemr openemr \
+            docker compose -f tests/openemr-compose.yml exec -T --user apache -w /var/www/localhost/htdocs/openemr openemr \
               php bin/console openemr:zfc-module --site=default --modname=oe-module-institutional --modaction="$operation"
           done
       - name: Verify real registration workflow in Chromium
