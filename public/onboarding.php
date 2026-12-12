@@ -164,6 +164,21 @@ if ($manifest->featureEnabled('al_fall_risk')) {
         'al_fall_risk feature is enabled in manifest.');
 }
 
+// MDM is independent of ADT and ORU.
+if (($settings['hl7_mdm_enabled'] ?? '0') === '1') {
+    $mdmStart = trim((string)($settings['hl7_mdm_start_date'] ?? ''));
+    $mdmTransport = $settings['hl7_mdm_transport'] ?? 'MLLP';
+    $mdmConfigured = $mdmStart !== '' && trim((string)($settings['hl7_mdm_note_types'] ?? '')) !== ''
+        && ($mdmTransport === 'MLLP' ? !empty($settings['hl7_mdm_mllp_host']) && !empty($settings['hl7_mdm_mllp_port'])
+        : $mdmTransport === 'HTTP' && filter_var($settings['hl7_mdm_http_url'] ?? '', FILTER_VALIDATE_URL));
+    $mdmTable = ob_count("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='oei_hl7_mdm_outbound_log'");
+    obc('Configuration', xl('HL7 MDM outbound'), $mdmConfigured && $mdmTable === 1 ? 'PASS' : 'WARN',
+        $mdmConfigured && $mdmTable === 1 ? xl('MDM export start date, note allowlist and routing configured.') : xl('MDM requires a queue schema, start date, note allowlist and endpoint.'),
+        $mdmConfigured && $mdmTable === 1 ? '' : xl('Review MDM Settings and apply the MDM schema migration.'));
+} else {
+    obc('Configuration', xl('HL7 MDM outbound'), 'PASS', xl('Disabled by default; no clinical notes are exported.'));
+}
+
 // ORU is independent of ADT.
 if (($settings['hl7_oru_enabled'] ?? '0') === '1') {
     $oruStart = trim((string)($settings['hl7_oru_start_date'] ?? ''));

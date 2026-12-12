@@ -91,6 +91,30 @@ final class SettingsRepository
             'hl7_oru_corrected'           => '1',
             'hl7_oru_start_date'          => '',
 
+            // Independent outbound clinical documentation
+            'hl7_mdm_enabled'             => '0',
+            'hl7_mdm_transport'           => 'MLLP',
+            'hl7_mdm_mllp_host'           => '127.0.0.1',
+            'hl7_mdm_mllp_port'           => '2577',
+            'hl7_mdm_ack_validate_control_id' => '1',
+            'hl7_mdm_ack_accepted_codes'  => 'AA',
+            'hl7_mdm_mllp_connect_timeout' => '5',
+            'hl7_mdm_mllp_ack_timeout'    => '30',
+            'hl7_mdm_max_attempts'        => '5',
+            'hl7_mdm_retry_interval_seconds' => '60',
+            'hl7_mdm_http_url'            => '',
+            'hl7_mdm_http_bearer'         => '',
+            'hl7_mdm_sending_app'         => 'OE-INSTITUTIONAL',
+            'hl7_mdm_sending_facility'    => '',
+            'hl7_mdm_receiving_app'       => '',
+            'hl7_mdm_receiving_facility'  => '',
+            'hl7_mdm_processing_id'       => 'T',
+            'hl7_mdm_start_date'          => '',
+            'hl7_mdm_format'              => 'TX',
+            'hl7_mdm_note_types'          => '',
+            'hl7_mdm_edits'               => '1',
+            'hl7_mdm_availability'        => 'AV',
+
             // Triage standard (requires mts_triage feature flag)
             // Values: ESI | MTS | CTAS
             'triage_standard'             => 'ESI',

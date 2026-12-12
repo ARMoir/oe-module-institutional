@@ -15,10 +15,14 @@ final class OutboundQueueWorker
     private readonly string $table;
     private readonly string $prefix;
 
-    public function __construct(private readonly SettingsRepository $settings, bool $oru = false)
+    private readonly string $revisionKey;
+
+    public function __construct(private readonly SettingsRepository $settings, bool $oru = false, bool $mdm = false)
     {
-        $this->table = $oru ? 'oei_hl7_oru_outbound_log' : 'oei_hl7_outbound_log';
-        $this->prefix = $oru ? 'hl7_oru_' : 'hl7_';
+        if ($oru && $mdm) { throw new \InvalidArgumentException('Select one message family'); }
+        $this->table = $mdm ? 'oei_hl7_mdm_outbound_log' : ($oru ? 'oei_hl7_oru_outbound_log' : 'oei_hl7_outbound_log');
+        $this->prefix = $mdm ? 'hl7_mdm_' : ($oru ? 'hl7_oru_' : 'hl7_');
+        $this->revisionKey = $mdm ? 'note_id' : ($oru ? 'report_id' : '');
     }
 
     // Invoke only through the native background runner, which holds a per-service
@@ -49,10 +53,10 @@ final class OutboundQueueWorker
                  WHERE q.status IN ('PENDING','RETRY') AND q.next_attempt_datetime<=NOW()
                  AND NOT EXISTS (SELECT 1 FROM {$this->table} older
                    WHERE older.facility_id=q.facility_id AND older.id<q.id
-                   " . ($this->prefix === 'hl7_oru_' ? "AND older.report_id=q.report_id" : "") . "
+                   " . ($this->revisionKey !== '' ? "AND older.{$this->revisionKey}=q.{$this->revisionKey}" : "") . "
                    AND older.status IN ('PENDING','RETRY','SENDING'))
-                 " . ($this->prefix === 'hl7_oru_' ? " AND NOT EXISTS (SELECT 1 FROM {$this->table} blocked
-                   WHERE blocked.facility_id=q.facility_id AND blocked.report_id=q.report_id AND blocked.id<q.id
+                 " . ($this->revisionKey !== '' ? " AND NOT EXISTS (SELECT 1 FROM {$this->table} blocked
+                   WHERE blocked.facility_id=q.facility_id AND blocked.{$this->revisionKey}=q.{$this->revisionKey} AND blocked.id<q.id
                    AND blocked.status IN ('ERROR','NACK') AND blocked.message_body<>'')" : "") . "
                  ORDER BY q.id LIMIT 1", [], false
             );
