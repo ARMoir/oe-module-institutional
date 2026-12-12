@@ -83,6 +83,12 @@ final class OutboundQueueWorker
                 error_message='Delivery paused: interface disabled or destination changed' WHERE id=?", [$id]);
             return;
         }
+        if ($this->prefix === 'hl7_mdm_' &&
+            !\OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Mdm\Service\MdmDiscoveryService::mayDeliver($this->settings->all($facility),$row)) {
+            $this->write("UPDATE {$this->table} SET status='ERROR',next_attempt_datetime=NULL,
+                error_message='Document eligibility or identity changed before delivery; reconciliation required' WHERE id=?",[$id]);
+            return;
+        }
         $maximum = $this->maxAttempts($facility);
         $interval = max(1,min(86400,(int)$this->settings->get($facility,"{$this->prefix}retry_interval_seconds")));
         if ($row['status'] === 'RETRY' && (int)$row['attempt_count'] >= $maximum) {

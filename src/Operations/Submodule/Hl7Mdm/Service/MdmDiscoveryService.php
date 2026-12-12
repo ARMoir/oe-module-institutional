@@ -93,6 +93,26 @@ final class MdmDiscoveryService
         return count($rows)===1?$rows[0]:null;
     }
 
+    /** Recheck eligibility immediately before delivery, including manual retry. */
+    public static function mayDeliver(array $s,array $row): bool
+    {
+        try {
+            $note=self::note((int)$row['note_id']);
+            $episode=$note?self::episode($note):null;
+            if (!$note || !$episode || !self::eligible($s,$note,$episode)
+                || (int)$episode['facility_id']!==(int)$row['facility_id']
+                || (int)$episode['id']!==(int)$row['episode_id'] || (int)$note['pid']!==(int)$row['pid']) {
+                return false;
+            }
+            $native=QueryUtils::querySingleRow("SELECT facility_code,name FROM facility WHERE id=? AND inactive=0",[(int)$row['facility_id']],false);
+            if (!$native) { return false; }
+            $identity=AdtSourceIdentity::resolve($s,$native);
+            $builder=new MdmMessageBuilder($s,$identity);
+            return $builder->documentKey((int)$row['note_id'])===$row['document_key']
+                && $row['availability']===$s['hl7_mdm_availability'];
+        } catch (\Throwable) { return false; }
+    }
+
     private function process(int $facility,int $id,array $s,MdmMessageBuilder $builder,string $transport,string $endpoint): void
     {
         $last=QueryUtils::querySingleRow(

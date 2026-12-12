@@ -298,6 +298,81 @@ def verify_oru_export(page, facility, pid, encounter, episode):
     print("PASS: separate ORU settings, preliminary/final/corrected lifecycle and persistent log",flush=True)
 
 
+def verify_mdm_export(page, facility, pid, encounter, episode):
+    """Synthetic clinical note rows; use real MDM settings and MLLP worker."""
+    table = "oei_hl7_mdm_outbound_log"
+    url = MODULE + f"/hl7_mdm_settings.php?facility_id={facility}"
+    page.goto(url, wait_until="domcontentloaded")
+    expect(page.locator('[name="enabled"]')).not_to_be_checked()
+    expect(page.locator('[name="format"]')).to_have_value("TX")
+    expect(page.locator('[name="availability"]')).to_have_value("AV")
+    expect(page.locator('[name="note_types"]')).to_have_value("")
+    page.locator('[name="mllp_host"]').fill("hl7-receiver")
+    page.locator('[name="mllp_port"]').fill("2575")
+    page.locator('[name="start_date"]').fill("2000-01-01")
+    page.locator('[name="note_types"]').fill("progress_note")
+    page.locator('[name="enabled"]').check()
+    page.locator('[name="availability"]').select_option("UN")
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.get_by_role("button", name="Save MDM Settings").click()
+    check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_mdm_enabled';")=="1",
+          "MDM enabled through native settings POST")
+    check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_enabled';")=="0",
+          "MDM settings do not enable ADT")
+    # Clinical workflow is not simulated by these fixture inserts. Use a
+    # real parent form link and native note type from the installed release.
+    form_id=990001
+    sql(f"UPDATE form_encounter SET sensitivity='' WHERE pid={pid} AND encounter={encounter};"
+        f"INSERT INTO forms (date,encounter,form_name,form_id,pid,user,authorized,deleted,formdir) "
+        f"VALUES (NOW(),{encounter},'Clinical Notes',{form_id},{pid},'admin',1,0,'clinical_notes');")
+    def add_note(note_type, authorized, description):
+        sql(f"INSERT INTO form_clinical_notes (form_id,date,pid,encounter,user,authorized,activity,clinical_notes_type,description) "
+            f"VALUES ({form_id},CURDATE(),{pid},'{encounter}','admin',{authorized},1,'{note_type}','{description}');")
+        return int(sql(f"SELECT MAX(id) FROM form_clinical_notes WHERE form_id={form_id};"))
+    note=add_note("progress_note",1,"<p>Assessment</p><p>Stable ~ alert</p>")
+    draft=add_note("progress_note",0,"Draft text")
+    excluded=add_note("nurse_note",1,"Unapproved note type")
+
+    def run():
+        subprocess.run(COMPOSE + ["exec","-T","--user","apache","-w","/var/www/localhost/htdocs/openemr",
+            "openemr","php","bin/console","background:services","run","--site=default",
+            "--name=oei_hl7_mdm_outbound","--force"], check=True)
+    def count():
+        return int(sql(f"SELECT COUNT(*) FROM {table} WHERE note_id={note};"))
+    def verify_revision(revision,event,content):
+        row=sql(f"SELECT status,HEX(message_body),HEX(ack_body) FROM {table} "
+                f"WHERE note_id={note} AND revision={revision};").split("\t")
+        check(len(row)==3 and row[0]=="SENT",f"MDM revision {revision} delivered")
+        parts={s.split("|")[0]:s.split("|") for s in bytes.fromhex(row[1]).decode().split("\r") if s}
+        check(parts["MSH"][8]==f"MDM^{event}^MDM_T02" and parts["EVN"][1]==event,"MDM event structure")
+        check(f"MSA|AA|{parts['MSH'][9]}\r" in bytes.fromhex(row[2]).decode(),"MDM ACK matches control ID")
+        mrn=sql(f"SELECT pubpid FROM patient_data WHERE pid={pid};")
+        check(parts["PID"][3]==f"{mrn}^^^CI-FAC^MR~{pid}^^^CI-FAC^PI","MDM and ADT patient identity match")
+        check(parts["PID"][18]==f"{episode}^^^CI-FAC^AN" and parts["PV1"][19]==f"{encounter}^^^CI-FAC^VN",
+              "MDM and ADT account/visit identity match")
+        check(parts["TXA"][12]==f"OE-NOTE-{note}^CI-FAC" and parts["TXA"][17]=="DO" and parts["TXA"][19]=="UN",
+              "Stable document number and truthful availability/authentication")
+        check(parts["OBX"][2]=="TX" and parts["OBX"][3]=="11506-3^Progress Note^LN"
+              and parts["OBX"][5]==content,"MDM LOINC, document name and repetition-delimited text")
+    run()
+    verify_revision(1,"T02",r"Assessment~~Stable \R\ alert")
+    check(sql(f"SELECT COUNT(*) FROM {table} WHERE note_id IN ({draft},{excluded});")=="0","Draft and disallowed note types excluded")
+    run()
+    check(count()==1,"Unchanged document not requeued")
+    sql(f"UPDATE form_clinical_notes SET description='<p>Assessment</p><p>Updated</p>' WHERE id={note};")
+    run()
+    verify_revision(2,"T08","Assessment~~Updated")
+    run()
+    check(count()==2,"Unchanged edit not requeued")
+    sql(f"UPDATE form_clinical_notes SET activity=0 WHERE id={note};")
+    run()
+    check(sql(f"SELECT status FROM {table} WHERE note_id={note} AND revision=3;")=="ERROR",
+          "Deactivated document flagged for reconciliation")
+    page.goto(MODULE+f"/hl7_mdm_log.php?facility_id={facility}",wait_until="domcontentloaded")
+    expect(page.get_by_role("heading",name="HL7 MDM Outbound Log")).to_be_visible()
+    print("PASS: independent MDM settings, native note eligibility, T02/T08, ACK and persistent log",flush=True)
+
+
 def main():
     if os.environ.get("INSTITUTIONAL_ACCEPTANCE") != "1" or os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Run only in the disposable GitHub Actions environment")
@@ -653,6 +728,7 @@ def main():
             check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_mllp_port';") == "2576",
                   "Inactive MLLP configuration preserved")
             verify_oru_export(page, facility, pids[0], int(first[1]), int(first[0]))
+            verify_mdm_export(page, facility, pids[0], int(first[1]), int(first[0]))
             verify_icd10_import(page, facility)
             verify_laboratory_catalog(page, facility)
         except Exception:
