@@ -79,7 +79,7 @@ final class MllpTransport
         $ack = '';
         while (!feof($socket)) {
             $chunk = fread($socket, 4096);
-            if ($chunk === false) {
+            if ($chunk === false || $chunk === '') {
                 break;
             }
             $ack .= $chunk;
@@ -91,22 +91,30 @@ final class MllpTransport
 
         fclose($socket);
 
-        // Strip MLLP framing from ACK
-        $ack = ltrim($ack, self::START_BLOCK);
-        $ack = rtrim($ack, self::END_BLOCK);
+        // Remove the exact frame delimiters, not a character mask.
+        // The final CR inside the HL7 payload terminates its last segment.
+        if (!str_starts_with($ack, self::START_BLOCK) ||
+            !str_ends_with($ack, self::END_BLOCK)) {
+            throw new \RuntimeException('Incomplete or invalid MLLP acknowledgment frame.');
+        }
 
-        return $ack;
+        return substr($ack, strlen(self::START_BLOCK), -strlen(self::END_BLOCK));
     }
 
     /**
      * Validate an HL7 ACK response.
      * Returns true if AA (Application Accept), false on AE/AR.
      */
-    public static function isAcknowledged(string $ack): bool
+    public static function isAcknowledged(string $ack, ?string $expectedControlId = null): bool
     {
-        // MSA segment: MSA|AA|... = accepted, MSA|AE|... = error, MSA|AR|... = rejected
-        if (preg_match('/MSA\|([A-Z]{2})\|/', $ack, $m)) {
-            return $m[1] === 'AA';
+        foreach (explode("\r", $ack) as $segment) {
+            $fields = explode('|', $segment);
+            if (($fields[0] ?? '') !== 'MSA') {
+                continue;
+            }
+            return ($fields[1] ?? '') === 'AA' &&
+                ($fields[2] ?? '') !== '' &&
+                ($expectedControlId === null || $fields[2] === $expectedControlId);
         }
         return false;
     }

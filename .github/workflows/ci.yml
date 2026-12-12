@@ -55,6 +55,8 @@ jobs:
 
       - name: Run ED registration regression tests
         run: php -d error_reporting=E_ALL tests/native_ed_registration.php
+      - name: Validate MLLP acknowledgment matching
+        run: php -d error_reporting=E_ALL tests/mllp_ack.php
 
   database-regression:
     name: MariaDB ${{ matrix.db }} registration

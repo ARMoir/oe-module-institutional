@@ -174,7 +174,10 @@ final class AdtNotificationService
                 $endpoint  = "{$host}:{$port}";
                 $t         = new MllpTransport($host, $port, 5);
                 $ack       = $t->send($message);
-                $status    = MllpTransport::isAcknowledged($ack) ? 'SENT' : 'NACK';
+                $msh       = explode('|', explode("\r", $message, 2)[0]);
+                $controlId = $msh[9] ?? '';
+                $status    = $controlId !== '' && MllpTransport::isAcknowledged($ack, $controlId)
+                    ? 'SENT' : 'NACK';
                 if ($status === 'NACK') {
                     $errMsg = substr($ack, 0, 500);
                 }
