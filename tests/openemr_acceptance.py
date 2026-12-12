@@ -259,6 +259,9 @@ def main():
             encounter = sql(f"SELECT eid FROM oei_episode WHERE pid={int(pid)} ORDER BY id DESC LIMIT 1;")
             check(segments["PV1"][19] == f"{encounter}^^^CI-FAC^VN",
                   f"{event} uses the native encounter identifier")
+            episode_id = sql(f"SELECT id FROM oei_episode WHERE pid={int(pid)} ORDER BY id DESC LIMIT 1;")
+            check(segments["PID"][18] == f"{episode_id}^^^CI-FAC^AN",
+                  f"{event} identifies the institutional episode as the local account")
             result.append(event)
         return result
 

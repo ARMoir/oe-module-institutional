@@ -131,7 +131,7 @@ final class AdtMessageBuilder
         $segments = [
             $this->msh($now, $eventCode, $msgCtrlId),
             $this->evn($eventCode, $now, $eventTs),
-            $this->pid($pid, $patient),
+            $this->pid($pid, $patient, (string)($episode['id'] ?? '')),
             $this->pv1($eventCode, $episode, $location),
         ];
 
@@ -192,7 +192,7 @@ final class AdtMessageBuilder
     }
 
     /** PID — Patient Identification */
-    private function pid(string $pid, array $patient): string
+    private function pid(string $pid, array $patient, string $episodeId): string
     {
         $fname = $this->esc($patient['fname'] ?? '');
         $lname = $this->esc($patient['lname'] ?? '');
@@ -245,7 +245,7 @@ final class AdtMessageBuilder
             '',             // PID.15 language
             '',             // PID.16 marital status
             '',             // PID.17 religion
-            '',             // PID.18: no verified native patient account number
+            $episodeId !== '' && $episodeId !== '0' ? $this->cx($episodeId, 'AN') : '', // PID.18: episode as local account surrogate
             $ss,            // PID.19 SSN (last 4 or full depending on facility policy)
         ]);
     }

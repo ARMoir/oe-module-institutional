@@ -35,7 +35,7 @@ foreach (['A01','A02','A03','A04','A08','A14','A15','A16','A25','A26','A27'] as 
     }
     assertSameValue('ED1', $segments['MSH'][3]);
     assertSameValue('00012345^^^EHR&2.16.840.1.123&ISO^MR~678^^^EHR&2.16.840.1.123&ISO^PI', $segments['PID'][3]);
-    assertSameValue('', $segments['PID'][18]);
+    assertSameValue('11^^^EHR&2.16.840.1.123&ISO^AN', $segments['PID'][18]);
     assertSameValue('98765^^^EHR&2.16.840.1.123&ISO^VN', $segments['PV1'][19]);
     assertSameValue('ED^ROOM01^^ED1', $segments['PV1'][3]);
     if (in_array($event,['A01','A04','A08'],true)) {
@@ -46,4 +46,8 @@ foreach (['A01','A02','A03','A04','A08','A14','A15','A16','A25','A26','A27'] as 
 }
 $missing = explode('|',explode("\r",$builder->buildA08($episode,['fname'=>'Test','lname'=>'Patient']))[2]);
 assertSameValue('678^^^EHR&2.16.840.1.123&ISO^PI', $missing[3]);
+$noAccount = $episode;
+unset($noAccount['id']);
+$noAccountPid = explode('|', explode("\r", $builder->buildA08($noAccount, $patient))[2]);
+assertSameValue('', $noAccountPid[18]);
 echo "PASS: native MRN, local patient and encounter identifiers, facility defaults, OID and A08 visit context\n";
