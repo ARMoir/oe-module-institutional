@@ -207,6 +207,61 @@ def main():
             drain()
             check(sql(f"SELECT status,attempt_count,HEX(message_body) FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
                   "SENT\t2\t" + before, "Retry preserves exact payload and increments attempt count")
+
+            # Configurable retry ceiling and interval.
+            sql(f"""INSERT INTO oei_settings (facility_id,setting_key,setting_value,updated_datetime)
+                    VALUES ({facility},'hl7_max_attempts','1',NOW()),
+                           ({facility},'hl7_retry_interval_seconds','90',NOW())
+                    ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value);""")
+            stamp_provider()
+            drain()
+            terminal = sql(f"SELECT id,status,attempt_count,HEX(message_body) FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;").split("\t")
+            check(terminal[1:3] == ["ERROR","1"], "Facility maximum attempt setting stops automatic retry")
+            page.goto(MODULE + f"/hl7_log.php?facility_id={facility}", wait_until="domcontentloaded")
+            retry_form = page.locator("form").filter(has=page.locator(f'input[name="log_id"][value="{terminal[0]}"]'))
+            expect(retry_form).to_have_count(1)
+            page.once("dialog", lambda dialog: dialog.accept())
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                retry_form.locator("button").click()
+            check(sql(f"SELECT status,attempt_count,HEX(message_body) FROM oei_hl7_outbound_log WHERE id={int(terminal[0])};") ==
+                  "PENDING\t1\t" + terminal[3], "Operator requeue preserves payload and lifetime count")
+            drain()
+            check(sql(f"SELECT status,attempt_count FROM oei_hl7_outbound_log WHERE id={int(terminal[0])};") ==
+                  "SENT\t2", "Manual retry permits another attempt beyond the automatic limit")
+
+            sql(f"UPDATE oei_settings SET setting_value='3' WHERE facility_id={facility} AND setting_key='hl7_max_attempts';")
+            stamp_provider()
+            drain()
+            check(sql(f"SELECT status,TIMESTAMPDIFF(SECOND,last_attempt_datetime,next_attempt_datetime) FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;").split("\t")[0] ==
+                  "RETRY", "Automatic retry scheduled")
+            delay = int(sql(f"SELECT TIMESTAMPDIFF(SECOND,last_attempt_datetime,next_attempt_datetime) FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;"))
+            check(90 <= delay <= 95, "Configured retry interval is respected")
+            sql(f"UPDATE oei_hl7_outbound_log SET next_attempt_datetime=NOW() WHERE pid={pids[1]} AND status='RETRY';")
+            drain()
+
+            # Exercise existing board location and observation forms.
+            sql(f"""UPDATE oei_settings SET setting_value='OE-INSTITUTIONAL' WHERE facility_id={facility} AND setting_key='hl7_sending_app';
+                    INSERT INTO oei_location (facility_id,code,name,location_type,unit_name)
+                    VALUES ({facility},'CI-ROOM','CI Room','ROOM','CI ED');""")
+            loc_id = sql(f"SELECT id FROM oei_location WHERE facility_id={facility} AND code='CI-ROOM';")
+            page.goto(board, wait_until="domcontentloaded")
+            row = page.locator("tr").filter(has=page.locator(f'input[name="episode_id"][value="{second[0]}"]'))
+            form = row.locator("form").filter(has=page.locator('input[name="action"][value="assign_location"]'))
+            form.locator('[name="location_id"]').select_option(loc_id)
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                form.locator("button").click()
+            drain()
+            check(sql(f"SELECT event_type,status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
+                  "A02\tSENT", "ED room assignment emits A02")
+            row = page.locator("tr").filter(has=page.locator(f'input[name="episode_id"][value="{second[0]}"]'))
+            form = row.locator("form").filter(has=page.locator('input[name="action"][value="start_obs"]'))
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                form.locator("button").click()
+            drain()
+            check(sql(f"SELECT event_type,status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
+                  "A01\tSENT", "Observation start emits A01")
+            check(sql(f"SELECT type FROM oei_episode WHERE id={int(second[0])};") == "OBS",
+                  "Observation conversion preserves existing episode")
         except Exception:
             page.screenshot(path="acceptance-failure.png", full_page=True)
             raise

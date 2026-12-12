@@ -39,7 +39,7 @@ final class Hl7OutboundLogRepository
                AND queued_datetime IS NOT NULL AND message_body<>'' AND transport_type IN ('MLLP','HTTP')",
             [$logId,$facilityId], true
         );
-        return QueryUtils::getAffectedRows() === 1;
+        return (int)QueryUtils::affectedRows() === 1;
     }
 
     public function queueCounts(int $facilityId): array
