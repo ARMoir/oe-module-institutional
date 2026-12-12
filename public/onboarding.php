@@ -36,7 +36,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/_bootstrap.php';
 
+use OpenEMR\Common\Database\QueryUtils;
 use OpenEMR\Modules\Institutional\Core\Service\AclGuard;
+use OpenEMR\Modules\Institutional\Core\Service\DiagnosisTerminologyReadiness;
 use OpenEMR\Modules\Institutional\Manifest\ManifestWriter;
 use OpenEMR\Modules\Institutional\Operations\Submodule\Settings\Repository\SettingsRepository;
 
@@ -53,13 +55,13 @@ $writer      = new ManifestWriter($manifestPath);
 
 // ── Check runner ──────────────────────────────────────────────────────────────
 
-/** @var array<int,array{group:string,label:string,status:string,detail:string,action:string}> */
+/** @var array<int,array{group:string,label:string,status:string,detail:string,action:string,documentationUrl:string}> */
 $checks = [];
 
 /** @param 'PASS'|'WARN'|'FAIL' $status */
-function obc(string $group, string $label, string $status, string $detail, string $action = ''): void {
+function obc(string $group, string $label, string $status, string $detail, string $action = '', string $documentationUrl = ''): void {
     global $checks;
-    $checks[] = compact('group', 'label', 'status', 'detail', 'action');
+    $checks[] = compact('group', 'label', 'status', 'detail', 'action', 'documentationUrl');
 }
 
 function ob_count(string $sql, array $params = []): int {
@@ -256,6 +258,44 @@ if ($manifest->featureEnabled('context_manager')) {
 // ─────────────────────────────────────────────────────────────────────────────
 // 4. CLINICAL DATA READINESS
 // ─────────────────────────────────────────────────────────────────────────────
+
+// ICD-10-CM is installed and configured at the OpenEMR site level, not per facility.
+$diagnosisState = DiagnosisTerminologyReadiness::check(QueryUtils::fetchRecordsNoLog(...));
+$diagnosisLabel = xl('ICD-10-CM diagnosis terminology');
+$diagnosisDocs = 'https://www.open-emr.org/wiki/index.php/Import_Standard_Tables#Import/Upgrade_and_activate_ICD10';
+$importAction = xl('Open Admin > Coding > External Data Loads > ICD10 and follow the native import instructions. Review Code Types afterward.');
+$configAction = xl('For imported ICD-10-CM, review Admin > Forms > Lists > Code Types: ICD10 should be active, marked as a diagnosis type, and External set to ICD10 Diagnosis.');
+switch ($diagnosisState) {
+    case DiagnosisTerminologyReadiness::READY:
+        obc('Clinical Data', $diagnosisLabel, 'PASS',
+            xl('Active ICD-10-CM diagnosis codes valid for coding are available and the external diagnosis code type is enabled.'));
+        break;
+    case DiagnosisTerminologyReadiness::MISSING_TABLE:
+        obc('Clinical Data', $diagnosisLabel, 'WARN',
+            xl('Required native OpenEMR terminology tables were not found. Diagnosis lookup may be unavailable.'),
+            xl('Verify the OpenEMR installation or upgrade before importing ICD-10-CM.'), $diagnosisDocs);
+        break;
+    case DiagnosisTerminologyReadiness::NO_CODES:
+        obc('Clinical Data', $diagnosisLabel, 'WARN',
+            xl('No active ICD-10-CM diagnosis codes valid for coding were found in the native external terminology table.'),
+            $importAction, $diagnosisDocs);
+        break;
+    case DiagnosisTerminologyReadiness::DISABLED:
+        obc('Clinical Data', $diagnosisLabel, 'WARN',
+            xl('Imported ICD-10-CM codes exist, but the ICD10 code type is missing or inactive.'),
+            $configAction, $diagnosisDocs);
+        break;
+    case DiagnosisTerminologyReadiness::MISCONFIGURED:
+        obc('Clinical Data', $diagnosisLabel, 'WARN',
+            xl('Imported ICD-10-CM codes exist, but the ICD10 code type is not configured for external diagnosis lookup. A local custom code set may be intentional.'),
+            $configAction, $diagnosisDocs);
+        break;
+    default:
+        obc('Clinical Data', $diagnosisLabel, 'WARN',
+            xl('Could not verify native ICD-10-CM terminology readiness.'),
+            xl('Review the OpenEMR database and terminology configuration.'), $diagnosisDocs);
+        break;
+}
 
 // Episodes
 $epTotal = ob_count("SELECT COUNT(*) FROM oei_episode WHERE facility_id=?", [$facilityId]);
@@ -569,6 +609,11 @@ function ob_icon(string $status): string {
           <?php endif; ?>
             <?php if ($chk['action'] !== ''): ?>
           <div class="check-action mt-1">→ <?= htmlspecialchars($chk['action']) ?></div>
+          <?php endif; ?>
+            <?php if ($chk['documentationUrl'] !== ''): ?>
+          <div class="check-action mt-1">
+            <a href="<?= htmlspecialchars($chk['documentationUrl'], ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer"><?= xlt('OpenEMR terminology import documentation') ?></a>
+          </div>
           <?php endif; ?>
         </div>
       </div>
