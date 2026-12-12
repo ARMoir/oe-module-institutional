@@ -61,6 +61,8 @@ jobs:
         run: php -d error_reporting=E_ALL tests/pending_adt.php
       - name: Validate native diagnosis terminology readiness
         run: php -d error_reporting=E_ALL tests/diagnosis_terminology_readiness.php
+      - name: Validate native laboratory readiness
+        run: php -d error_reporting=E_ALL tests/laboratory_readiness.php
 
   database-regression:
     name: MariaDB ${{ matrix.db }} registration

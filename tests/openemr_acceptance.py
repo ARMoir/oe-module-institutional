@@ -1,5 +1,6 @@
 """Browser acceptance tests against a disposable, installed OpenEMR release."""
 import os
+import re
 import subprocess
 from pathlib import Path
 from urllib.parse import urlencode
@@ -121,6 +122,92 @@ def verify_icd10_import(page, facility):
     expect(result).to_have_count(1, timeout=30000)
     expect(result).to_contain_text(code_desc)
     print("PASS: Native ICD-10 code finder returns imported diagnosis E11.9", flush=True)
+
+
+def verify_laboratory_catalog(page, facility):
+    """Use native configuration forms and the real order picker on disposable OpenEMR."""
+    if os.environ.get("INSTITUTIONAL_ACCEPTANCE") != "1" or os.environ.get("GITHUB_ACTIONS") != "true":
+        raise RuntimeError("Run only in the disposable GitHub Actions environment")
+    orders_url = BASE + "/interface/orders/"
+    labels = ("Laboratory provider", "Laboratory order catalog", "Discrete laboratory results")
+
+    def readiness(statuses):
+        response = page.goto(MODULE + f"/onboarding.php?facility_id={facility}", wait_until="domcontentloaded")
+        check(response is not None and response.ok, "Laboratory onboarding returns HTTP success")
+        for label, status in zip(labels, statuses):
+            row = page.locator(".check-row").filter(has=page.locator(".check-label", has_text=label))
+            expect(row).to_have_count(1)
+            expect(row.locator(".badge")).to_contain_text(status)
+            if status == "WARN":
+                expect(row.get_by_role("link", name="OpenEMR laboratory setup documentation")).to_be_visible()
+        print("PASS: Laboratory readiness " + "/".join(statuses), flush=True)
+
+    def submit_native_form(fields):
+        # Submit real form fields and CSRF token through the authenticated
+        # browser session; the native popup response closes its own window.
+        form = page.locator('form[name="theform"]')
+        expect(form).to_have_count(1)
+        data = form.evaluate("(el) => Object.fromEntries(new FormData(el))")
+        data.update(fields)
+        data["form_save"] = "Save"
+        response = page.request.post(form.evaluate("(el) => el.action"), form=data)
+        check(response.ok, "Native configuration form POST succeeded")
+        check("window.close" in response.text(), "Native configuration form completed save")
+
+    readiness(("WARN", "WARN", "WARN"))
+    # Only the synthetic address book organization is seeded. The provider
+    # and all procedure definitions are created by the native form handlers.
+    sql("INSERT INTO users (organization,abook_type,active,authorized) "
+        "VALUES ('Institutional CI Lab','ord_lab',1,0);")
+    org = int(sql("SELECT id FROM users WHERE organization='Institutional CI Lab';"))
+    page.goto(orders_url + "procedure_provider_list.php", wait_until="domcontentloaded")
+    scripts = "\n".join(page.locator("script").all_text_contents())
+    match = re.search(r"""csrf_token_form\s*:\s*["']([^"']+)["']""", scripts)
+    check(match is not None, "Native provider list supplies CSRF token")
+    page.goto(orders_url + "procedure_provider_edit.php?" +
+              urlencode({"ppid": "0", "csrf_token_form": match.group(1)}), wait_until="domcontentloaded")
+    expect(page.locator('[name="form_name"] option[value="' + str(org) + '"]')).to_have_count(1)
+    submit_native_form({"form_name": str(org), "form_protocol": "DL", "form_direction": "B",
+                        "form_DorP": "D", "form_active": "on"})
+    lab = int(sql(f"SELECT ppid FROM procedure_providers WHERE lab_director={org} AND active=1;"))
+    check(lab > 0, "Native provider saved and linked to Lab Service address book organization")
+    readiness(("PASS", "WARN", "WARN"))
+
+    def create_type(parent, tier, name, code="", standard="", units=""):
+        page.goto(orders_url + "types_edit.php?" + urlencode({"typeid": "0", "parent": str(parent)}),
+                  wait_until="domcontentloaded")
+        submit_native_form({"form_procedure_type": tier, "form_name": name, "form_lab_id": str(lab),
+                            "form_procedure_type_name": "laboratory_test", "form_procedure_code": code,
+                            "form_standard_code": standard, "form_units": units, "form_seq": "0"})
+        return int(sql(f"SELECT procedure_type_id FROM procedure_type WHERE lab_id={lab} "
+                       f"AND parent={parent} AND name='{name}' AND procedure_type='{tier}' AND activity=1;"))
+
+    group = create_type(0, "grp", "CI Chemistry")
+    panel = create_type(group, "ord", "CI Electrolyte Panel", "CI-LYTE", "24326-1")
+    readiness(("PASS", "PASS", "WARN"))
+    for name, code in (("Sodium", "2951-2"), ("Potassium", "2823-3"),
+                       ("Chloride", "2075-0"), ("Total CO2", "2028-9")):
+        create_type(panel, "res", name, code, code, "mmol/L")
+    check(sql(f"SELECT COUNT(*) FROM procedure_type WHERE parent={panel} AND procedure_type='res' "
+              "AND activity=1 AND procedure_code<>'';") == "4", "Native panel has four discrete results")
+    readiness(("PASS", "PASS", "PASS"))
+    page.goto(orders_url + "find_order_popup.php?" + urlencode({"labid": str(lab)}),
+              wait_until="domcontentloaded")
+    page.locator("#search_term").fill("CI-LYTE")
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator('[name="bn_search"]').click()
+    expect(page.locator("table tbody tr").filter(has_text="CI Electrolyte Panel")).to_have_count(1)
+    print("PASS: Native laboratory order picker finds configured panel", flush=True)
+
+    # An order without its own active results must not be masked by another panel.
+    empty_order = create_type(group, "ord", "CI Unconfigured Order", "CI-EMPTY")
+    readiness(("PASS", "PASS", "WARN"))
+    sql(f"UPDATE procedure_type SET activity=0 WHERE procedure_type_id={empty_order};")
+    readiness(("PASS", "PASS", "PASS"))
+    sql(f"UPDATE procedure_providers SET active=0 WHERE ppid={lab};")
+    readiness(("WARN", "WARN", "WARN"))
+    sql(f"UPDATE procedure_providers SET active=1 WHERE ppid={lab};")
+    readiness(("PASS", "PASS", "PASS"))
 
 
 def main():
@@ -463,6 +550,7 @@ def main():
             check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_mllp_port';") == "2576",
                   "Inactive MLLP configuration preserved")
             verify_icd10_import(page, facility)
+            verify_laboratory_catalog(page, facility)
         except Exception:
             page.screenshot(path="acceptance-failure.png", full_page=True)
             raise

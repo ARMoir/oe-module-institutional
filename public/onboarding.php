@@ -39,6 +39,7 @@ require_once __DIR__ . '/_bootstrap.php';
 use OpenEMR\Common\Database\QueryUtils;
 use OpenEMR\Modules\Institutional\Core\Service\AclGuard;
 use OpenEMR\Modules\Institutional\Core\Service\DiagnosisTerminologyReadiness;
+use OpenEMR\Modules\Institutional\Core\Service\LaboratoryReadiness;
 use OpenEMR\Modules\Institutional\Manifest\ManifestWriter;
 use OpenEMR\Modules\Institutional\Operations\Submodule\Settings\Repository\SettingsRepository;
 
@@ -295,6 +296,37 @@ switch ($diagnosisState) {
             xl('Could not verify native ICD-10-CM terminology readiness.'),
             xl('Review the OpenEMR database and terminology configuration.'), $diagnosisDocs);
         break;
+}
+
+// Native laboratory configuration is site-wide. An on-site laboratory
+// is optional; all missing configuration checks are advisory.
+$lab = LaboratoryReadiness::check(QueryUtils::fetchRecordsNoLog(...));
+$labDocs = 'https://www.open-emr.org/wiki/index.php/Procedures_Module_Configuration_for_Manual_Result_Entry';
+$labLabels = [xl('Laboratory provider'), xl('Laboratory order catalog'), xl('Discrete laboratory results')];
+if ($lab === null) {
+    foreach ($labLabels as $labLabel) {
+        obc('Clinical Data', $labLabel, 'WARN',
+            xl('Could not verify native laboratory configuration.'),
+            xl('Review the OpenEMR installation and procedure configuration.'), $labDocs);
+    }
+} else {
+    obc('Clinical Data', $labLabels[0], $lab['providers'] > 0 ? 'PASS' : 'WARN',
+        $lab['providers'] > 0
+            ? xl('Active procedure providers linked to lab service organizations are available.')
+            : xl('No active procedure provider linked to an active Lab Service address book entry was found.'),
+        $lab['providers'] > 0 ? '' : xl('If laboratory ordering is needed, add a Lab Service in the Address Book and register it in Procedures > Providers.'),
+        $lab['providers'] > 0 ? '' : $labDocs);
+    obc('Clinical Data', $labLabels[1], $lab['orders'] > 0 ? 'PASS' : 'WARN',
+        $lab['orders'] > 0
+            ? xl('Active laboratory order definitions are available.') . ' (' . $lab['orders'] . ')'
+            : xl('No active laboratory order definitions linked to an active Lab Service provider were found.'),
+        $lab['orders'] > 0 ? '' : xl('Configure Group and Procedure Order entries in Procedures > Configuration and select the laboratory provider.'),
+        $lab['orders'] > 0 ? '' : $labDocs);
+    $resultsReady = $lab['orders'] > 0 && $lab['withResults'] === $lab['orders'];
+    obc('Clinical Data', $labLabels[2], $resultsReady ? 'PASS' : 'WARN',
+        xl('Laboratory orders with at least one active, coded discrete result definition:') . ' ' . $lab['withResults'] . '/' . $lab['orders'],
+        $resultsReady ? '' : xl('For manual result entry, configure discrete results beneath each applicable laboratory order. External or narrative-only workflows may intentionally omit them.'),
+        $resultsReady ? '' : $labDocs);
 }
 
 // Episodes
@@ -612,7 +644,7 @@ function ob_icon(string $status): string {
           <?php endif; ?>
             <?php if ($chk['documentationUrl'] !== ''): ?>
           <div class="check-action mt-1">
-            <a href="<?= htmlspecialchars($chk['documentationUrl'], ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer"><?= xlt('OpenEMR terminology import documentation') ?></a>
+            <a href="<?= htmlspecialchars($chk['documentationUrl'], ENT_QUOTES, 'UTF-8') ?>" target="_blank" rel="noopener noreferrer"><?= $chk['documentationUrl'] === $diagnosisDocs ? xlt('OpenEMR terminology import documentation') : xlt('OpenEMR laboratory setup documentation') ?></a>
           </div>
           <?php endif; ?>
         </div>
