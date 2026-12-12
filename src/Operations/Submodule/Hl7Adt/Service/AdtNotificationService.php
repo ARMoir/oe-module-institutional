@@ -142,8 +142,15 @@ final class AdtNotificationService
                     $episode['native_provider_id']=$native['provider_id'];
                     $episode['native_referring_provider_id']=$native['referring_provider_id'];
                     if (in_array($eventCode,['A01','A03','A04','A08'],true)) {
-                        $episode['adt_supplemental'] = (new AdtSupplementalDataService())->load(
-                            $episode,$patient,$this->settings->all($facilityId));
+                        // A failed eligibility check must omit all supplemental
+                        // data, not suppress the base ADT notification.
+                        $episode['adt_supplemental'] = [];
+                        try {
+                            $episode['adt_supplemental'] = (new AdtSupplementalDataService())->load(
+                                $episode,$patient,$this->settings->all($facilityId));
+                        } catch (\Throwable) {
+                            error_log('Institutional ADT: supplemental eligibility failed; facility='.$facilityId.'; episode='.$eid);
+                        }
                     }
                 }
             }

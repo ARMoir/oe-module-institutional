@@ -114,3 +114,26 @@ assertSameValue('O',parts($builder->buildA01(array_replace($ep,['type'=>'OBS']),
 $missingCountry=parts($builder->buildA08($ep,array_replace($p,['country_code'=>''])));
 assertSameValue('',explode('^',$missingCountry['PID'][11])[5]??'');
 echo "PASS: timezone, event operator, prior location, contacts, consent-controlled demographics, disposition and class\n";
+
+$originalZone=date_default_timezone_get();
+try {
+    foreach ([
+        ['UTC','2026-03-08 01:59:59','20260308015959+0000'],
+        ['America/New_York','2026-01-15 10:00:00','20260115100000-0500'],
+        ['America/New_York','2026-03-08 01:59:59','20260308015959-0500'],
+        ['America/New_York','2026-03-08 03:00:00','20260308030000-0400'],
+        ['America/New_York','2026-11-01 00:59:59','20261101005959-0400'],
+        ['America/New_York','2026-11-01 02:00:00','20261101020000-0500'],
+        ['UTC','2026-11-01T01:30:00-04:00','20261101013000-0400'],
+        ['UTC','2026-11-01T01:30:00-05:00','20261101013000-0500'],
+    ] as [$zone,$stamp,$expected]) {
+        date_default_timezone_set($zone);
+        $r=parts($builder->buildA03(array_replace($episode,[
+            'start_datetime'=>$stamp,'event_datetime'=>$stamp,'end_datetime'=>$stamp
+        ]),$patient));
+        assertSameValue($expected,$r['EVN'][6]);
+        assertSameValue($expected,$r['PV1'][44]);
+        assertSameValue($expected,$r['PV1'][45]);
+    }
+} finally { date_default_timezone_set($originalZone); }
+echo "PASS: UTC, Eastern winter/summer, DST boundaries and explicit repeated-hour offsets\n";

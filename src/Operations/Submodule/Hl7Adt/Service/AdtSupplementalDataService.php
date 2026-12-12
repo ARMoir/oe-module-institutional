@@ -11,29 +11,46 @@ final class AdtSupplementalDataService
     public function load(array $episode,array $patient,array $settings): array
     {
         $pid=(int)$episode['pid'];$eid=(int)$episode['eid'];$facility=(int)$episode['facility_id'];
+        if (($settings['hl7_include_diagnoses']??'0')!=='1'
+            && ($settings['hl7_include_contacts']??'0')!=='1'
+            && ($settings['hl7_include_insurance']??'0')!=='1') { return []; }
         $native=QueryUtils::querySingleRow("SELECT date,sensitivity FROM form_encounter WHERE pid=? AND encounter=? AND facility_id=?",
             [$pid,$eid,$facility],false);
         // Additional data requires an explicitly approved receiver and a linked,
         // non-restricted native encounter. Do not export sensitive/BH additions.
-        if (!$native || trim((string)($native['sensitivity']??''))!=='' || $episode['type']==='BH') { return []; }
+        if (!$native || !array_key_exists('sensitivity',$native)
+            || trim((string)$native['sensitivity'])!=='' || strtoupper((string)($episode['type']??''))==='BH') { return []; }
         $out=[];
-        if (($settings['hl7_include_diagnoses']??'0')==='1') {
-            $out['diagnoses']=$this->diagnoses($pid,$eid);
-        }
-        if (($settings['hl7_include_contacts']??'0')==='1') {
-            $out['contacts']=$this->contacts($pid,$patient);
-        }
-        if (($settings['hl7_include_insurance']??'0')==='1') {
-            // Native insurance effective-on-day rule handles historical, ended,
-            // future and unassigned coverage; use the encounter service date.
-            $day=new \DateTimeImmutable((string)$native['date']);
-            foreach ((new InsuranceService())->getEffectiveInsuranceRows($pid,$day) as $row) {
-                $out['insurance'][]=array_replace($row->columns,[
-                    'company_id'=>$row->policy->companyId,'company_name'=>$row->companyName,
-                    'type'=>$row->policy->level->value,
-                    'effective_start'=>$row->policy->start?->format('Y-m-d'),
-                    'effective_end'=>$row->policy->end?->format('Y-m-d')]);
+        $loaders=[
+            'diagnoses'=>fn()=> $this->diagnoses($pid,$eid),
+            'contacts'=>fn()=> $this->contacts($pid,$patient),
+            'insurance'=>fn()=> $this->insurance($pid,(string)$native['date']),
+        ];
+        foreach ($loaders as $section=>$loader) {
+            if (($settings['hl7_include_'.$section]??'0')!=='1') { continue; }
+            try {
+                $out[$section]=$loader();
+            } catch (\Throwable) {
+                // Do not log SQL, patient details or exception text. The base
+                // ADT and independently successful optional sections still queue.
+                error_log('Institutional ADT: supplemental '.$section.' retrieval failed; facility='.$facility.'; episode='.(int)$episode['id']);
             }
+        }
+        return $out;
+    }
+
+    private function insurance(int $pid,string $serviceDate): array
+    {
+        // Use the encounter service date, never the date of a later export.
+        if (trim($serviceDate)==='') { throw new \UnexpectedValueException('Missing encounter service date'); }
+        $day=new \DateTimeImmutable($serviceDate);
+        $out=[];
+        foreach ((new InsuranceService())->getEffectiveInsuranceRows($pid,$day) as $row) {
+            $out[]=array_replace($row->columns,[
+                'company_id'=>$row->policy->companyId,'company_name'=>$row->companyName,
+                'type'=>$row->policy->level->value,
+                'effective_start'=>$row->policy->start?->format('Y-m-d'),
+                'effective_end'=>$row->policy->end?->format('Y-m-d')]);
         }
         return $out;
     }

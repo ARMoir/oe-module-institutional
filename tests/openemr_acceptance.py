@@ -447,7 +447,8 @@ def verify_facility_context(page, facility, first_episode):
           "Active diagnosis exported, inactive and procedure rows excluded, no invented final status")
     coverage=[f for f in fields if f[0]=="IN1"]
     check(len(coverage)==1 and coverage[0][2]=="^CI Plan" and coverage[0][36]=="CI-POLICY"
-          and coverage[0][3]=="990001^^^CI-SECOND","Effective insurance excludes future coverage")
+          and coverage[0][3]=="990001^^^CI-SECOND" and coverage[0][22]=="1"
+          and coverage[0][23]=="","Effective insurance excludes future coverage and uses IN1-22 priority")
     contacts=[f for f in fields if f[0]=="NK1"]
     check(len(contacts)==1 and contacts[0][2]=="Legacy Emergency Contact" and contacts[0][5]=="555-0199^PRN^PH",
           "Legacy emergency contact preserved without inferring relationship")

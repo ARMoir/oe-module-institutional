@@ -88,7 +88,7 @@ final class AdtSupplementalSegments
                 8=>self::esc($r['group_number']??''),12=>self::date($r['effective_start']??null),
                 13=>self::date($r['effective_end']??null),
                 16=>self::name($r,'subscriber_lname','subscriber_fname','subscriber_mname'),
-                18=>self::date($r['subscriber_DOB']??null),23=>$level,36=>self::esc($r['policy_number']??'')]);
+                18=>self::date($r['subscriber_DOB']??null),22=>$level,36=>self::esc($r['policy_number']??'')]);
         }
         return $out;
     }
