@@ -13,7 +13,8 @@ permissions:
 jobs:
   installed-openemr:
     name: OpenEMR ${{ matrix.openemr }} browser acceptance
-    runs-on: ubuntu-latest
+    # Playwright 1.56 supports Ubuntu 24.04, not the moving latest runner.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
