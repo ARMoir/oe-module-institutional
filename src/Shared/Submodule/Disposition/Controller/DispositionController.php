@@ -14,6 +14,7 @@
 
 namespace OpenEMR\Modules\Institutional\Shared\Submodule\Disposition\Controller;
 
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\PendingEventService;
 use OpenEMR\Common\Csrf\CsrfUtils;
 use OpenEMR\Common\Session\SessionWrapperFactory;
 use OpenEMR\Modules\Institutional\Shared\Submodule\Disposition\Repository\DispositionRepository;
@@ -23,7 +24,8 @@ final class DispositionController
 {
     public function __construct(
         private readonly DispositionRepository $repo,
-        private readonly EpisodeEventRepository $events
+        private readonly EpisodeEventRepository $events,
+        private readonly ?PendingEventService $pending = null
     ) {}
 
     /** @return array<string,mixed> */
@@ -48,9 +50,14 @@ final class DispositionController
             $departSql   = $depart   ? str_replace('T', ' ', $depart)   . ':00' : null;
 
             if ($code !== '') {
+                $before = $this->repo->getByEpisode($episodeId);
                 $this->repo->upsert($episodeId, $pid, $eid, $facilityId,
                     $code, $destination, $decisionSql, $departSql, $admitFlag, $notes, $userId);
 
+                $after = $this->repo->getByEpisode($episodeId);
+                if ($after && $this->pending) {
+                    $this->pending->emit($episodeId, $facilityId, PendingEventService::dispositionEvents($before,$after));
+                }
                 $now = date('Y-m-d H:i:s');
                 if ($decisionSql) {
                     $this->events->addEvent($episodeId, $pid, $eid, $facilityId, 'DECISION', $decisionSql, $userId);

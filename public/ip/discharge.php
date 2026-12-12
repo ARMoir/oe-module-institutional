@@ -28,6 +28,9 @@
 
 require_once __DIR__ . '/../_bootstrap.php';
 
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\PendingEventService;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\AdtNotificationService;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Repository\Hl7OutboundLogRepository;
 use OpenEMR\Modules\Institutional\Core\Repository\EpisodeRepository;
 use OpenEMR\Modules\Institutional\Inpatient\Domain\HospitalService;
 use OpenEMR\Modules\Institutional\Inpatient\Submodule\IpDischarge\Controller\IpDischargeController;
@@ -60,10 +63,19 @@ if ($pid === 0 && function_exists('sqlQuery')) {
     $pid   = (int)($epRow['pid'] ?? 0);
 }
 
+$episode = (new EpisodeRepository())->fetchOne($episodeId);
+if (!$episode || (int)$episode['facility_id'] !== (int)$facilityId || $episode['type'] !== 'IP') {
+    oei_exit_with_alert(xlt('Inpatient episode not found at this facility.'), 'danger');
+    exit;
+}
+$pid = (int)$episode['pid'];
+$adt = $manifest->featureEnabled('hl7_adt')
+    ? new AdtNotificationService(new SettingsRepository(), new Hl7OutboundLogRepository()) : null;
 $controller = new IpDischargeController(
     new IpDischargeRepository(),
-    new EpisodeRepository(),
-    new EpisodeEventRepository()
+    new EpisodeRepository($adt),
+    new EpisodeEventRepository(),
+    $adt ? new PendingEventService($adt) : null
 );
 $data = $controller->handle($episodeId, $pid, $facilityId, $userId);
 

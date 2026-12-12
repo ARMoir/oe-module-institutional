@@ -90,6 +90,13 @@ final class AdtNotificationService
     // Core dispatcher
     // -----------------------------------------------------------------------
 
+    public function notifyPending(string $eventCode, array $episode, int $facilityId): void
+    {
+        if (in_array($eventCode, ['A14','A15','A16','A25','A26','A27'], true)) {
+            $this->dispatch($eventCode, $episode, $facilityId);
+        }
+    }
+
     private function dispatch(
         string $eventCode,
         array  $episode,
@@ -108,6 +115,10 @@ final class AdtNotificationService
                 $this->settings->get($facilityId, 'hl7_enabled') !== '1') {
                 return;
             }
+            $enabledEvents = explode(',', $this->settings->get($facilityId, 'hl7_event_codes'));
+            if (!in_array($eventCode, $enabledEvents, true)) {
+                return;
+            }
             $patient = $this->fetchPatient($pid);
             if ($patient === null) {
                 return;
@@ -120,6 +131,7 @@ final class AdtNotificationService
                 'A03' => $builder->buildA03($episode, $patient, $location),
                 'A04' => $builder->buildA04($episode, $patient, $location),
                 'A08' => $builder->buildA08($episode, $patient, $location),
+                'A14','A15','A16','A25','A26','A27' => $builder->buildPending($eventCode, $episode, $patient, $location),
                 default => throw new \InvalidArgumentException("Unknown event code: {$eventCode}"),
             };
 

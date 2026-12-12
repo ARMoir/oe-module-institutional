@@ -77,3 +77,17 @@ Pending, sending and retry counts cover all queue ages. A01 is the module's
 existing ED-to-observation notification convention, not a general inpatient
 admission claim. A02 is emitted on ED location changes. Atomic outbox integration
 across all clinical paths remains outstanding.
+
+### Pending ADT notifications
+
+New event types are opt-in per facility in HL7 Settings; existing five events
+remain enabled by default. A14/A27 and A16/A25 follow changes to the saved
+disposition plan (not departure); A15/A26 follow named transfer destinations
+and explicit cancellation/decline or destination replacement. The receiving
+facility name is transmitted in PV1-42. Agree on its identifier with the
+receiver before enabling these events. Repeated saves of the same plan do not
+generate a second pending notification. Completion is not cancellation.
+Inpatient discharge planning also emits A16 where appropriate. There is no
+new A06/A07 conversion, identity merge, bed status, or true discharge reversal
+workflow in this change. The new unit tests exercise transitions and fields;
+installed browser acceptance of the new pending workflows remains outstanding.

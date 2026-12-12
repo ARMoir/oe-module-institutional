@@ -142,7 +142,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
     ], $userId);
 
     foreach ($keys as $k) {
-        if (in_array($k, ['hl7_enabled'], true)) {
+        if ($k === 'hl7_event_codes' && isset($_POST['hl7_event_codes_present'])) {
+            $supported = ['A01','A02','A03','A04','A08','A14','A15','A16','A25','A26','A27'];
+            $values[$k] = implode(',', array_intersect($supported, (array)($_POST[$k] ?? [])));
+        } elseif ($k === 'hl7_event_codes') {
+            continue;
+        } elseif (in_array($k, ['hl7_enabled'], true)) {
             $values[$k] = isset($_POST[$k]) ? '1' : '0';
         } elseif ($k === 'hl7_ack_accepted_codes' && array_key_exists($k, $_POST)) {
             $codes = (string)$_POST[$k];
@@ -676,6 +681,21 @@ if (ob_get_level() > 0) {
                                     <input type="number" min="1" max="86400" name="hl7_retry_interval_seconds" id="hl7_retry_interval_seconds" class="form-control"
                                         value="<?= attr($settings['hl7_retry_interval_seconds'] ?? '60') ?>" required>
                                     <div class="form-text"><?= xlt('Transport failures only; actual timing depends on the worker schedule. NACKs require operator review.') ?></div>
+                                </div>
+
+                                <div class="col-12">
+                                    <label class="form-label"><?= xlt('Enabled outbound ADT events') ?></label>
+                                    <input type="hidden" name="hl7_event_codes_present" value="1">
+                                    <div class="d-flex flex-wrap gap-3">
+                                    <?php foreach (['A01'=>'Admit','A02'=>'Transfer','A03'=>'Discharge','A04'=>'Register','A08'=>'Update','A14'=>'Pending admission','A15'=>'Pending transfer','A16'=>'Pending discharge','A25'=>'Cancel pending discharge','A26'=>'Cancel pending transfer','A27'=>'Cancel pending admission'] as $event=>$label): ?>
+                                        <label class="form-check-label">
+                                            <input type="checkbox" class="form-check-input" name="hl7_event_codes[]" value="<?= attr($event) ?>"
+                                                <?= in_array($event, explode(',', $settings['hl7_event_codes'] ?? 'A01,A02,A03,A04,A08'), true) ? 'checked' : '' ?>>
+                                            <?= text($event) ?> — <?= xlt($label) ?>
+                                        </label>
+                                    <?php endforeach; ?>
+                                    </div>
+                                    <div class="form-text"><?= xlt('Enable pending events only after agreeing on event semantics and destination identifiers with the receiver.') ?></div>
                                 </div>
 
                                 <div id="httpFields" class="col-12" style="display:none;">

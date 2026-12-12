@@ -16,6 +16,7 @@ declare(strict_types=1);
 
 namespace OpenEMR\Modules\Institutional\Inpatient\Submodule\IpDischarge\Controller;
 
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\PendingEventService;
 use OpenEMR\Common\Csrf\CsrfUtils;
 use OpenEMR\Common\Session\SessionWrapperFactory;
 use OpenEMR\Modules\Institutional\Core\Repository\EpisodeRepository;
@@ -62,7 +63,8 @@ final class IpDischargeController
     public function __construct(
         private readonly IpDischargeRepository $repo,
         private readonly EpisodeRepository     $episodeRepo,
-        private readonly EpisodeEventRepository $events
+        private readonly EpisodeEventRepository $events,
+        private readonly ?PendingEventService $pending = null
     ) {}
 
     /** @return array<string,mixed> */
@@ -130,11 +132,17 @@ final class IpDischargeController
 
         $decisionSql = $decision ? str_replace('T', ' ', $decision) . ':00' : null;
 
+        $before = $this->repo->getPlan($episodeId);
         $this->repo->savePlan(
             $episodeId, $pid, $facilityId,
             $code, $destination, $decisionSql,
             $notes, $dischargeSummary, $userId
         );
+
+        $after = $this->repo->getPlan($episodeId);
+        if ($after && $this->pending) {
+            $this->pending->emit($episodeId,$facilityId,PendingEventService::dispositionEvents($before,$after));
+        }
 
         $this->events->addEvent(
             $episodeId, $pid, null, $facilityId,

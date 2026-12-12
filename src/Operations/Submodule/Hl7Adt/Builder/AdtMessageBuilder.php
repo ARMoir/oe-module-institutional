@@ -105,11 +105,21 @@ final class AdtMessageBuilder
     // Core builder
     // -----------------------------------------------------------------------
 
+    public function buildPending(string $eventCode, array $episode, array $patient, ?array $location = null): string
+    {
+        if (!in_array($eventCode, ['A14','A15','A16','A25','A26','A27'], true)) {
+            throw new \InvalidArgumentException('Unsupported pending ADT event');
+        }
+        return $this->build($eventCode, $episode, $patient, $location);
+    }
+
     private function build(string $eventCode, array $episode, array $patient, ?array $location): string
     {
         $now        = date('YmdHis');
         $msgCtrlId  = $this->generateMessageControlId();
-        $eventTs    = $this->hl7Datetime($episode['start_datetime'] ?? null) ?: $now;
+        $eventTs    = $this->hl7Datetime($episode['event_datetime'] ??
+            ($eventCode === 'A03' ? ($episode['end_datetime'] ?? null) :
+                (in_array($eventCode, ['A01','A04'], true) ? ($episode['start_datetime'] ?? null) : null))) ?: $now;
         $pid        = (string)($episode['pid'] ?? '');
         $episodeId  = (string)($episode['id'] ?? '');
 
@@ -147,7 +157,15 @@ final class AdtMessageBuilder
             $this->esc($this->receivingFacility),          // MSH.6
             $datetime,                                     // MSH.7 date/time
             '',                                            // MSH.8 security
-            'ADT^' . $eventCode . '^ADT_A01',             // MSH.9 message type
+            'ADT^' . $eventCode . '^' . match ($eventCode) {
+                'A01','A04','A08' => 'ADT_A01',
+                'A02' => 'ADT_A02',
+                'A03' => 'ADT_A03',
+                'A14' => 'ADT_A05',
+                'A15' => 'ADT_A15',
+                'A16' => 'ADT_A16',
+                'A25','A26','A27' => 'ADT_A21',
+            },             // MSH.9 message type
             $controlId,                                    // MSH.10 control ID
             $this->processingId,                           // MSH.11
             self::HL7_VERSION,                             // MSH.12
@@ -188,7 +206,7 @@ final class AdtMessageBuilder
         $city   = $this->esc($patient['city'] ?? '');
         $state  = $this->esc($patient['state'] ?? '');
         $zip    = $this->esc($patient['postal_code'] ?? '');
-        $addr   = $street . '^' . $city . '^' . $state . '^' . $zip . '^USA';
+        $addr   = $street . '^^' . $city . '^' . $state . '^' . $zip . '^USA';
 
         // PID.13 — phone home
         $phone  = preg_replace('/\D/', '', (string)($patient['phone_home'] ?? $patient['phone_cell'] ?? ''));
@@ -231,7 +249,10 @@ final class AdtMessageBuilder
             $poc  = $this->esc($location['unit_name'] ?? $location['code'] ?? '');
             $room = $this->esc($location['name'] ?? '');
         }
-        $assignedLoc = $poc . '^' . $room . '^' . $bed;
+        $assignedLoc = $location ? $poc . '^' . $room . '^' . $bed : '';
+        // Receiving facility is a pending location, not the current room.
+        $pendingLoc = in_array($eventCode, ['A15','A26'], true) && !empty($episode['pending_facility'])
+            ? '^^^' . $this->esc((string)$episode['pending_facility']) : '';
 
         // PV1.4 — admission type
         $admitType = $this->mapAdmitType($episode['arrival_mode'] ?? '');
@@ -290,7 +311,7 @@ final class AdtMessageBuilder
             '',              // PV1.39 servicing facility
             '',              // PV1.40 bed status
             '',              // PV1.41 account status
-            '',              // PV1.42 pending location
+            $pendingLoc,     // PV1.42 pending location
             '',              // PV1.43 prior temporary location
             $admitDt,        // PV1.44 admit date/time
             $dischDt,        // PV1.45 discharge date/time
@@ -335,6 +356,7 @@ final class AdtMessageBuilder
             'ED'    => 'E',   // Emergency
             'OBS'   => 'O',   // Observation (outpatient in HL7 terms)
             'BH'    => 'I',   // Inpatient (behavioral health admit)
+            'IP'    => 'I',
             default => 'E',
         };
     }
@@ -345,6 +367,7 @@ final class AdtMessageBuilder
             'ED'    => 'EMR',
             'OBS'   => 'OBS',
             'BH'    => 'PSY',
+            'IP'    => '',
             default => 'EMR',
         };
     }

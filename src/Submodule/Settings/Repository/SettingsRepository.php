@@ -46,6 +46,7 @@ final class SettingsRepository
 
             // HL7 ADT outbound
             'hl7_enabled'                 => '0',
+            'hl7_event_codes'             => 'A01,A02,A03,A04,A08',
             'hl7_transport'               => 'MLLP',
             'hl7_mllp_host'               => '127.0.0.1',
             'hl7_mllp_port'               => '2575',

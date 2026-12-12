@@ -17,6 +17,10 @@ require_once __DIR__ . '/_bootstrap.php';
 // Flash messages
 $pageTitle = xlt('Transfers');
 require __DIR__ . '/../src/Core/Ui/partials/page_title.php';
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\PendingEventService;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\AdtNotificationService;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Repository\Hl7OutboundLogRepository;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Settings\Repository\SettingsRepository;
 use OpenEMR\Common\Csrf\CsrfUtils;
 use OpenEMR\Common\Session\SessionWrapperFactory;
 use OpenEMR\Modules\Institutional\Core\Repository\EpisodeRepository;
@@ -28,7 +32,7 @@ if (!$manifest->featureEnabled('transfer_tracking')) {
     die(xlt("Transfers is disabled by manifest"));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $episodeId = (int)($_GET['episode_id'] ?? 0);
 $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
 
@@ -91,7 +95,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!empty($d['name'])) $recvName = (string)$d['name'];
     }
 
+    $previousTransfer = $repo->getByEpisode($episodeId);
     $repo->upsert($episodeId, $pid, $eid, $facilityId, $type, $reason, $dirId, $recvName, $requested, $accepted, $transport, $status, $checkJson, $notes, $userId);
+
+    if ($manifest->featureEnabled('hl7_adt')) {
+        $savedTransfer = $repo->getByEpisode($episodeId);
+        if ($savedTransfer) {
+            (new PendingEventService(new AdtNotificationService(new SettingsRepository(), new Hl7OutboundLogRepository())))
+                ->emit($episodeId, $facilityId, PendingEventService::transferEvents($previousTransfer, $savedTransfer));
+        }
+    }
 
     // Stamp general events for throughput (optional)
     if ($requested) $events->addEvent($episodeId, $pid, $eid, $facilityId, 'XFER_REQUESTED', $requested, $userId, $recvName);

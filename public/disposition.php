@@ -16,6 +16,10 @@ require_once __DIR__ . '/_bootstrap.php';
 
 // Flash messages
 require __DIR__ . '/../src/Core/Ui/partials/flash.php';
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\PendingEventService;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\AdtNotificationService;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Repository\Hl7OutboundLogRepository;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Settings\Repository\SettingsRepository;
 use OpenEMR\Modules\Institutional\Core\Repository\EpisodeRepository;
 use OpenEMR\Modules\Institutional\Shared\Submodule\Disposition\Controller\DispositionController;
 use OpenEMR\Modules\Institutional\Shared\Submodule\Disposition\Repository\DispositionRepository;
@@ -25,7 +29,7 @@ if (!$manifest->featureEnabled('disposition')) {
     die(xlt("Institutional Disposition is disabled by manifest"));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $episodeId = (int)($_GET['episode_id'] ?? 0);
 
 $episodeRepo = new EpisodeRepository();
@@ -53,7 +57,9 @@ $eid = isset($selected['eid']) && is_numeric($selected['eid']) ? (int)$selected[
 
 $repo = new DispositionRepository();
 $events = new EpisodeEventRepository();
-$controller = new DispositionController($repo, $events);
+$pending = $manifest->featureEnabled('hl7_adt')
+    ? new PendingEventService(new AdtNotificationService(new SettingsRepository(), new Hl7OutboundLogRepository())) : null;
+$controller = new DispositionController($repo, $events, $pending);
 $data = $controller->handle($facilityId, $episodeId, $pid, $eid, $userId);
 
 
