@@ -124,6 +124,16 @@ final class AdtNotificationService
                 return;
             }
 
+            // Fetch current assigned location for status and admission events too.
+            if ($location === null && function_exists('sqlQuery')) {
+                $location = sqlQuery(
+                    "SELECT l.* FROM oei_episode_location h
+                     JOIN oei_location l ON l.id = h.location_id AND l.facility_id = h.facility_id
+                     WHERE h.episode_id = ? AND h.facility_id = ? AND h.end_datetime IS NULL
+                     ORDER BY h.start_datetime DESC, h.id DESC LIMIT 1",
+                    [$eid, $facilityId]
+                ) ?: null;
+            }
             $builder = $this->makeBuilder($facilityId);
             $message = match ($eventCode) {
                 'A01' => $builder->buildA01($episode, $patient, $location),
@@ -171,12 +181,18 @@ final class AdtNotificationService
 
     private function makeBuilder(int $facilityId): AdtMessageBuilder
     {
+        $native = function_exists('sqlQuery') ? (sqlQuery(
+            "SELECT facility_code, name FROM facility WHERE id = ? LIMIT 1", [$facilityId]
+        ) ?: []) : [];
+        $identity = AdtSourceIdentity::resolve($this->settings->all($facilityId), $native);
         return new AdtMessageBuilder(
             $this->settings->get($facilityId, 'hl7_sending_app')       ?: 'OE-INSTITUTIONAL',
-            $this->settings->get($facilityId, 'hl7_sending_facility')   ?: 'OPENEMR',
+            $identity['sender'],
             $this->settings->get($facilityId, 'hl7_receiving_app')      ?: '',
             $this->settings->get($facilityId, 'hl7_receiving_facility') ?: '',
-            $this->settings->get($facilityId, 'hl7_processing_id')      ?: 'P'
+            $this->settings->get($facilityId, 'hl7_processing_id')      ?: 'P',
+            $identity['authority'],
+            $identity['oid']
         );
     }
 
@@ -187,7 +203,7 @@ final class AdtNotificationService
             return null;
         }
         $row = sqlQuery(
-            "SELECT pid, fname, lname, DOB, sex, ss, phone_home, phone_cell,
+            "SELECT pid, pubpid, fname, lname, mname, suffix, DOB, sex, ss, phone_home, phone_cell,
                     street, city, state, postal_code
              FROM patient_data
              WHERE pid = ? LIMIT 1",

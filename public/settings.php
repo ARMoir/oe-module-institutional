@@ -119,6 +119,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
             exit(xlt('Enter a valid HTTP or HTTPS endpoint URL.'));
         }
     }
+    if ($manifest->featureEnabled('hl7_adt') && isset($_POST['hl7_assigning_authority_oid']) &&
+        !\OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\AdtSourceIdentity::validOid(trim((string)$_POST['hl7_assigning_authority_oid']))) {
+        http_response_code(400);
+        exit(xlt('Enter a valid assigning authority OID or leave it blank.'));
+    }
     $values = [];
     $selectedContexts = [];
     foreach ((array)($_POST['facility_enabled_contexts'] ?? []) as $__ctxKey) {
@@ -747,8 +752,25 @@ if (ob_get_level() > 0) {
                                     <label class="form-label"><?= xlt('Sending Facility') ?>
                                         <span class="text-muted fw-normal small">(MSH.4)</span></label>
                                     <input type="text" name="hl7_sending_facility" class="form-control font-monospace"
-                                        value="<?= htmlspecialchars((string)($settings['hl7_sending_facility'] ?? 'OPENEMR')) ?>"
-                                        placeholder="OPENEMR">
+                                        value="<?= htmlspecialchars((string)($settings['hl7_sending_facility'] ?? '')) ?>"
+                                        placeholder="<?= xla('Native facility code or name') ?>">
+                                    <div class="form-text"><?= xlt('Leave blank to use the native facility code or name. Existing explicit sender values are preserved.') ?></div>
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label"><?= xlt('Identifier Assigning Authority') ?></label>
+                                    <input type="text" name="hl7_assigning_authority" class="form-control font-monospace"
+                                        value="<?= htmlspecialchars((string)($settings['hl7_assigning_authority'] ?? '')) ?>"
+                                        placeholder="<?= xla('Native facility code or name') ?>">
+                                    <div class="form-text"><?= xlt('Use the same stable authority for all facilities sharing a patient and encounter identifier namespace.') ?></div>
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label"><?= xlt('Assigning Authority OID (optional)') ?></label>
+                                    <input type="text" name="hl7_assigning_authority_oid" class="form-control font-monospace"
+                                        value="<?= htmlspecialchars((string)($settings['hl7_assigning_authority_oid'] ?? '')) ?>"
+                                        placeholder="2.16.840...">
+                                    <div class="form-text"><?= xlt('Enter only a verified OID for the identifier namespace.') ?></div>
                                 </div>
 
                                 <div class="col-12 col-md-6">

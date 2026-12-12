@@ -44,6 +44,8 @@ final class AdtMessageBuilder
     private string $sendingFacility;
     private string $receivingApplication;
     private string $receivingFacility;
+    private string $assigningAuthority;
+    private string $assigningAuthorityOid;
     private string $processingId;           // P=production, T=test, D=debug
 
     public function __construct(
@@ -51,13 +53,17 @@ final class AdtMessageBuilder
         string $sendingFacility      = 'OPENEMR',
         string $receivingApplication = '',
         string $receivingFacility    = '',
-        string $processingId         = 'P'
+        string $processingId         = 'P',
+        string $assigningAuthority   = '',
+        string $assigningAuthorityOid = ''
     ) {
         $this->sendingApplication   = $sendingApplication;
         $this->sendingFacility      = $sendingFacility;
         $this->receivingApplication = $receivingApplication;
         $this->receivingFacility    = $receivingFacility;
         $this->processingId         = $processingId;
+        $this->assigningAuthority = trim($assigningAuthority) ?: (trim($sendingFacility) ?: 'OPENEMR');
+        $this->assigningAuthorityOid = trim($assigningAuthorityOid);
     }
 
     // -----------------------------------------------------------------------
@@ -121,17 +127,16 @@ final class AdtMessageBuilder
             ($eventCode === 'A03' ? ($episode['end_datetime'] ?? null) :
                 (in_array($eventCode, ['A01','A04'], true) ? ($episode['start_datetime'] ?? null) : null))) ?: $now;
         $pid        = (string)($episode['pid'] ?? '');
-        $episodeId  = (string)($episode['id'] ?? '');
 
         $segments = [
             $this->msh($now, $eventCode, $msgCtrlId),
             $this->evn($eventCode, $now, $eventTs),
-            $this->pid($pid, $patient, $episodeId),
+            $this->pid($pid, $patient),
             $this->pv1($eventCode, $episode, $location),
         ];
 
-        // PV2 only for A01/A04 — captures chief complaint and expected stay
-        if (in_array($eventCode, ['A01', 'A04'], true)) {
+        // A01/A04/A08 share ADT_A01 and carry available visit context.
+        if (in_array($eventCode, ['A01', 'A04', 'A08'], true)) {
             $pv2 = $this->pv2($episode);
             if ($pv2 !== '') {
                 $segments[] = $pv2;
@@ -187,7 +192,7 @@ final class AdtMessageBuilder
     }
 
     /** PID — Patient Identification */
-    private function pid(string $pid, array $patient, string $episodeId): string
+    private function pid(string $pid, array $patient): string
     {
         $fname = $this->esc($patient['fname'] ?? '');
         $lname = $this->esc($patient['lname'] ?? '');
@@ -195,11 +200,21 @@ final class AdtMessageBuilder
         $sex   = $this->mapSex($patient['sex'] ?? '');
         $ss    = preg_replace('/\D/', '', (string)($patient['ss'] ?? ''));
 
-        // PID.3 — patient identifier list: PID^^^AssigningAuth^MR
-        $pidList = $pid . '^^^OPENEMR^MR';
+        // Public MRN first; preserve leading zeros. Internal PID is PI, never MR.
+        $identifiers = [];
+        $mrn = (string)($patient['pubpid'] ?? '');
+        if (trim($mrn) !== '') {
+            $identifiers[] = $this->cx($mrn, 'MR');
+        }
+        if ($pid !== '') {
+            $identifiers[] = $this->cx($pid, 'PI');
+        }
+        $pidList = implode('~', $identifiers);
 
         // PID.5 — patient name: LastName^FirstName^Middle^Suffix^Prefix
-        $name = $lname . '^' . $fname;
+        $name = rtrim(implode('^', [$lname, $fname,
+            $this->esc((string)($patient['mname'] ?? '')),
+            $this->esc((string)($patient['suffix'] ?? ''))]), '^');
 
         // PID.11 — address
         $street = $this->esc($patient['street'] ?? '');
@@ -230,7 +245,7 @@ final class AdtMessageBuilder
             '',             // PID.15 language
             '',             // PID.16 marital status
             '',             // PID.17 religion
-            $episodeId,     // PID.18 patient account number (our episode ID)
+            '',             // PID.18: no verified native patient account number
             $ss,            // PID.19 SSN (last 4 or full depending on facility policy)
         ]);
     }
@@ -247,9 +262,9 @@ final class AdtMessageBuilder
         $bed   = '';
         if ($location) {
             $poc  = $this->esc($location['unit_name'] ?? $location['code'] ?? '');
-            $room = $this->esc($location['name'] ?? '');
+            $room = $this->esc((string)($location['code'] ?? $location['name'] ?? ''));
         }
-        $assignedLoc = $location ? $poc . '^' . $room . '^' . $bed : '';
+        $assignedLoc = $location ? $poc . '^' . $room . '^' . $bed . '^' . $this->esc($this->sendingFacility) : '';
         // Receiving facility is a pending location, not the current room.
         $pendingLoc = in_array($eventCode, ['A15','A26'], true) && !empty($episode['pending_facility'])
             ? '^^^' . $this->esc((string)$episode['pending_facility']) : '';
@@ -263,9 +278,9 @@ final class AdtMessageBuilder
             $attending = $this->lookupProviderNpi((int)$episode['provider_user_id']);
         }
 
-        // PV1.17 — admitting doctor (same as attending for ED)
-        // PV1.19 — visit number (our episode ID)
-        $visitNumber = (string)($episode['id'] ?? '');
+        // PV1.19: native encounter number, not module episode primary key.
+        $nativeEncounter = (string)($episode['eid'] ?? '');
+        $visitNumber = $nativeEncounter !== '' && $nativeEncounter !== '0' ? $this->cx($nativeEncounter, 'VN') : '';
 
         // PV1.36 — discharge disposition (A03 only)
         $dischDispo = '';
@@ -300,7 +315,7 @@ final class AdtMessageBuilder
             '',              // PV1.14 admit source
             '',              // PV1.15 ambulatory status
             '',              // PV1.16 VIP indicator
-            $attending,      // PV1.17 admitting doctor
+            '',              // PV1.17: admitting provider is not necessarily attending
             '',              // PV1.18 patient type
             $visitNumber,    // PV1.19 visit number
             '',              // PV1.20 financial class (PV1.21-35 below)
@@ -322,10 +337,7 @@ final class AdtMessageBuilder
     private function pv2(array $episode): string
     {
         $chief     = $this->esc($episode['chief_complaint'] ?? '');
-        $acuity    = $this->esc((string)($episode['acuity_esi'] ?? ''));
-        $arrMode   = $this->esc($episode['arrival_mode'] ?? '');
-
-        if ($chief === '' && $acuity === '') {
+        if ($chief === '') {
             return '';
         }
 
@@ -333,11 +345,11 @@ final class AdtMessageBuilder
             'PV2',
             '',         // PV2.1 prior pending location
             '',         // PV2.2 accommodation code
-            '',         // PV2.3 admit reason (CWE)
+            '^' . $chief, // PV2.3 admit reason (CE.2 text)
             '',         // PV2.4 transfer reason
-            $chief,     // PV2.5 patient valuables
-            $chief,     // PV2.6 patient valuables location (reuse for chief complaint text)
-            $arrMode,   // PV2.7 visit user code (arrival mode)
+            '',         // PV2.5 patient valuables
+            '',         // PV2.6 patient valuables location
+            '',         // PV2.7 visit user code
             '',         // PV2.8 expected admit date
             '',         // PV2.9 expected discharge date
             '',         // PV2.10 estimated length of inpatient stay
@@ -406,7 +418,7 @@ final class AdtMessageBuilder
 
     /**
      * Look up provider NPI from OpenEMR users table.
-     * Returns NPI^LastName^FirstName^^^^^NPI format for PV1.7.
+     * Returns XCN with assigning authority (9) and identifier type (13).
      */
     private function lookupProviderNpi(int $userId): string
     {
@@ -423,12 +435,30 @@ final class AdtMessageBuilder
         $npi   = $this->esc((string)($row['npi']   ?? ''));
         $lname = $this->esc((string)($row['lname']  ?? ''));
         $fname = $this->esc((string)($row['fname']  ?? ''));
-        return $npi . '^' . $lname . '^' . $fname . '^^^^^NPI';
+        $xcn = array_fill(0, 13, '');
+        $xcn[0] = $npi !== '' ? $npi : $this->esc((string)$userId);
+        $xcn[1] = $lname;
+        $xcn[2] = $fname;
+        $xcn[8] = $npi !== '' ? 'NPI&2.16.840.1.113883.4.6&ISO' : $this->authorityHd();
+        $xcn[12] = $npi !== '' ? 'NPI' : 'PRN';
+        return implode('^', $xcn);
     }
 
     // -----------------------------------------------------------------------
     // Formatting utilities
     // -----------------------------------------------------------------------
+
+    private function authorityHd(): string
+    {
+        $namespace = $this->esc($this->assigningAuthority);
+        return $this->assigningAuthorityOid === ''
+            ? $namespace : $namespace . '&' . $this->esc($this->assigningAuthorityOid) . '&ISO';
+    }
+
+    private function cx(string $identifier, string $type): string
+    {
+        return $this->esc($identifier) . '^^^' . $this->authorityHd() . '^' . $type;
+    }
 
     /** Format SQL datetime to HL7 YYYYMMDDHHmmss */
     private function hl7Datetime(?string $dt): string

@@ -175,6 +175,15 @@ if (!$hl7Enabled) {
         ? ($settings['hl7_mllp_host'] ?? '') . ':' . ($settings['hl7_mllp_port'] ?? '2575')
         : ($settings['hl7_http_url'] ?? '');
     $procId    = (string)($settings['hl7_processing_id'] ?? 'T');
+    try {
+        $nativeIdentity = sqlQuery("SELECT facility_code, name FROM facility WHERE id = ? LIMIT 1", [$facilityId]) ?: [];
+        $identity = \OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\AdtSourceIdentity::resolve($settings, $nativeIdentity);
+        obc('Configuration', xl('HL7 assigning authority'), $identity['fallback'] ? 'WARN' : 'PASS',
+            xl('Resolved identifier namespace:') . ' ' . $identity['authority'],
+            $identity['fallback'] ? xl('Configure a stable identifier authority in HL7 Settings.') : '');
+    } catch (\Throwable) {
+        obc('Configuration', xl('HL7 assigning authority'), 'WARN', xl('Unable to resolve HL7 identifier authority.'), xl('Review facility and HL7 identifier settings.'));
+    }
 
     if ($endpoint === ':2575' || $endpoint === '') {
         obc('Configuration', 'HL7 ADT outbound', 'WARN',

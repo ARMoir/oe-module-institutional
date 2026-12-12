@@ -216,6 +216,7 @@ def main():
     check(sql("SELECT mod_active FROM modules WHERE mod_directory='oe-module-institutional';") == "1",
           "Native module installer registered and enabled the module")
     facility = int(sql("SELECT id FROM facility WHERE inactive=0 ORDER BY id LIMIT 1;"))
+    sql(f"UPDATE facility SET facility_code='CI-FAC', name='CI Institution' WHERE id={facility};")
     pids = (910001, 910002)
     check(sql("SELECT COUNT(*) FROM patient_data WHERE pid IN (910001,910002);") == "0",
           "Synthetic fixture IDs are unused")
@@ -250,6 +251,14 @@ def main():
             check(msh[8].split("^")[1] == event and msh[10] == "T",
                   f"{event} message type and test processing ID")
             check(f"MSA|AA|{msh[9]}\r" in ack, f"{event} ACK matches message control ID")
+            segments = {s.split("|")[0]: s.split("|") for s in message.split("\r") if s}
+            mrn = sql(f"SELECT pubpid FROM patient_data WHERE pid={int(pid)};")
+            check(segments["PID"][3] == f"{mrn}^^^CI-FAC^MR~{pid}^^^CI-FAC^PI",
+                  f"{event} preserves native MRN and internal patient ID with typed authority")
+            check(msh[3] == "CI-FAC", f"{event} derives sending facility from native facility code")
+            encounter = sql(f"SELECT eid FROM oei_episode WHERE pid={int(pid)} ORDER BY id DESC LIMIT 1;")
+            check(segments["PV1"][19] == f"{encounter}^^^CI-FAC^VN",
+                  f"{event} uses the native encounter identifier")
             result.append(event)
         return result
 

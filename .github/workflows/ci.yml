@@ -59,6 +59,8 @@ jobs:
         run: php -d error_reporting=E_ALL tests/mllp_ack.php
       - name: Validate pending ADT transitions and structures
         run: php -d error_reporting=E_ALL tests/pending_adt.php
+      - name: Validate ADT identifier authority and native encounter mapping
+        run: php -d error_reporting=E_ALL tests/adt_identifiers.php
       - name: Validate native diagnosis terminology readiness
         run: php -d error_reporting=E_ALL tests/diagnosis_terminology_readiness.php
       - name: Validate native laboratory readiness
