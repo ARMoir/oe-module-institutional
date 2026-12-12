@@ -47,7 +47,7 @@ The event table is a proposed interface profile, not a complete HL7 conformance 
 
 ## Future acceptance criteria
 
-Use disposable native OpenEMR release environments (8.5/8.6 where supported) and synthetic HL7 fixtures. Verify:
+Use disposable native OpenEMR 8.6 or newer validated release environments and synthetic HL7 fixtures. Verify:
 
 - An external ED A04 creates one native patient/encounter and a correctly linked institutional episode, visible on the ED board; replay creates no duplicates.
 - A08 updates permitted fields without losing identifiers, room assignment or existing chart data. A28/A31 do not inadvertently register an ED visit.

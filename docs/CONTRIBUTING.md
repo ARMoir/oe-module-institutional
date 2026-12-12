@@ -1,5 +1,8 @@
 # Contributing Guide
 
+## Supported releases
+Develop against OpenEMR 8.6 or a newer validated release. See [supported releases](SUPPORTED_RELEASES.md) for the integration matrix and rationale.
+
 ## Quick start
 1. Fork the repo / copy module into your OpenEMR dev environment
 2. `composer install` in module root

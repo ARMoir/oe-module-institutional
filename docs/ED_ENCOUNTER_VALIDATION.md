@@ -6,7 +6,7 @@ The patient row is locked in a core database transaction. A second registration 
 
 ## Acceptance tests (disposable synthetic installation)
 
-Test with OpenEMR 8.5 and 8.6 and installed module dependencies. Use an authorized registration account and fictional patients. Do not run against production.
+Test with OpenEMR 8.6 or a newer validated release and installed module dependencies. See [supported releases](SUPPORTED_RELEASES.md). Use an authorized registration account and fictional patients. Do not run against production.
 
 1. From Quick Arrival, create an ED episode for a patient without an active ED/OBS episode at the facility. Verify WAITING history and a new native encounter in that patient's chart.
 2. Repeat from Episode Intake using another patient. Verify arrival mode and triage note survive; facility matches the active institutional context.

@@ -2,6 +2,10 @@
 
 This module relies on `table.sql` for **fresh installs** via OpenEMR Module Manager.
 
+## Supported releases
+
+OpenEMR 8.6 is the minimum supported release going forward. Upgrade older OpenEMR installations using the native upgrade process, with backups and validation, before deploying current institutional module changes. See [supported releases](SUPPORTED_RELEASES.md).
+
 ## Important
 `CREATE TABLE IF NOT EXISTS ...` does **not** modify existing tables.  
 If you installed an earlier build and your database tables pre-exist, you must upgrade them explicitly.

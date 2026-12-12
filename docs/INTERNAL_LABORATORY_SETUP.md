@@ -4,6 +4,10 @@ Author: Alex Moir
 
 The institutional module uses the native OpenEMR procedure provider, catalog, order, report and result tables. It does not automatically create a lab, import a catalog, transmit orders or configure clinical reference intervals. A facility that does not offer laboratory services may leave the advisory onboarding warnings unresolved.
 
+## Supported OpenEMR release
+
+Use OpenEMR 8.6 or a newer validated release. OpenEMR 8.5 has an upstream procedure catalog INSERT parameter-order defect (OE-01) that prevents correct creation of new catalog definitions. The module does not patch OpenEMR core. See [supported releases](SUPPORTED_RELEASES.md).
+
 ## Setup
 
 1. Add an organization of type **Lab Service** in OpenEMR's Address Book.

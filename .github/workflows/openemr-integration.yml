@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        openemr: ['8.5.0', '8.6.0']
+        openemr: ['8.6.0']
     env:
       OPENEMR_VERSION: ${{ matrix.openemr }}
       INSTITUTIONAL_ACCEPTANCE: '1'
