@@ -38,3 +38,5 @@ The CI workflow runs Composer validation, dependency installation, platform chec
 The database test uses PDO and core service doubles; it is not an installed OpenEMR integration test. Real OpenEMR service events, ACL/session integration, core database adapter semantics, native chart visibility and actual HL7 delivery require the acceptance tests above. No clinical database or external credentials are needed by CI.
 
 For a fork, enable GitHub Actions in the fork's Actions tab if workflows have not run. Pushes to main and fix/ or feature/ branches, pull requests targeting main, and manual dispatch are configured.
+
+Run the isolated checks locally with `php tests/native_ed_registration.php`. On a new fork, enabling Actions does not necessarily replay earlier pushes; a subsequent push to the review branch should start the matrix. Review the CI run and each job conclusion before merging.
