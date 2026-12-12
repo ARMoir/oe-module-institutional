@@ -120,14 +120,15 @@ final class FacilityProfileService
 
     public function writeActiveFacilitySession(int $facilityId): void
     {
-        if ($facilityId > 0) {
-            $_SESSION[self::ACTIVE_FACILITY_SESSION_KEY] = $facilityId;
+        if ($facilityId > 0 && $this->readActiveFacilitySession() !== $facilityId) {
+            \OpenEMR\Common\Session\SessionUtil::setSession(self::ACTIVE_FACILITY_SESSION_KEY,$facilityId);
         }
     }
 
     public function readActiveFacilitySession(): int
     {
-        return (int)($_SESSION[self::ACTIVE_FACILITY_SESSION_KEY] ?? 0);
+        return (int)\OpenEMR\Common\Session\SessionWrapperFactory::getInstance()
+            ->getActiveSession()->get(self::ACTIVE_FACILITY_SESSION_KEY,0);
     }
 
     public function resolveFacilityId(int $requestedFacilityId = 0, int $userId = 0): int

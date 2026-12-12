@@ -59,6 +59,7 @@ final class Bootstrap
         $menuUserId     = (int)($_SESSION['authUserID'] ?? 0);
         $facilityProfiles = new FacilityProfileService(null, null, $menuUserId);
         $facilityId = $facilityProfiles->resolveFacilityId(0, $menuUserId);
+        if ($facilityId <= 0) { return $event; }
         $facilityProfiles->writeActiveFacilitySession($facilityId);
         $manifest = (new FacilityManifestService(null, $this->moduleRoot, null, $menuUserId))->applyToManifest($facilityId, $manifest);
 

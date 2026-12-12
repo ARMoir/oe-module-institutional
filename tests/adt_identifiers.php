@@ -111,5 +111,6 @@ foreach (['ADMIT'=>'09','SNF'=>'03','DISCHARGE_HOME'=>'01','AMA'=>'07','EXPIRE'=
 }
 assertSameValue('U',parts($builder->buildA08(array_replace($ep,['type'=>'AL']),$p))['PV1'][2]);
 assertSameValue('O',parts($builder->buildA01(array_replace($ep,['type'=>'OBS']),$p))['PV1'][2]);
-assertSameValue('',parts($builder->buildA08($ep,array_replace($p,['country_code'=>''])))['PID'][11] === '1 Test' ? '' : explode('^',parts($builder->buildA08($ep,array_replace($p,['country_code'=>''])))['PID'][11])[5]??'');
+$missingCountry=parts($builder->buildA08($ep,array_replace($p,['country_code'=>''])));
+assertSameValue('',explode('^',$missingCountry['PID'][11])[5]??'');
 echo "PASS: timezone, event operator, prior location, contacts, consent-controlled demographics, disposition and class\n";

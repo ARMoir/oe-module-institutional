@@ -410,7 +410,6 @@ final class AdtMessageBuilder
     {
         return match (strtoupper($mode)) {
             'EMS'       => 'E',   // Emergency
-            'TRANSFER'  => 'T',   // Transfer
             default     => '',    // do not infer admission type from missing arrival mode
         };
     }
@@ -488,10 +487,10 @@ final class AdtMessageBuilder
         if (!$location) { return ''; }
         $code=(string)($location['code']??$location['current_code']??$location['location_code']??'');
         $name=(string)($location['name']??$location['current_name']??'');
-        $room=$this->esc($code!==''?$code:$name);
+        $room=$code!==''?$code:$name;
         if ($room==='') { return ''; }
         $unit=trim((string)($location['unit_name']??''));
-        return $this->esc($unit!==''?$unit:$room).'^'.$room.'^^'.$this->esc($this->sendingFacility);
+        return $this->esc($unit!==''?$unit:$room).'^'.$this->esc($room).'^^'.$this->esc($this->sendingFacility);
     }
 
     // XTN.1 (legacy number) plus use/equipment. Preserve country prefixes,

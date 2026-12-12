@@ -83,10 +83,9 @@ final class FacilityContextResolver
 
     public function persistActiveFacilityId(int $facilityId): void
     {
-        if ($facilityId <= 0 || !isset($_SESSION)) {
-            return;
+        if ($facilityId > 0 && $this->sessionFacilityId() !== $facilityId) {
+            \OpenEMR\Common\Session\SessionUtil::setSession(self::SESSION_KEY,$facilityId);
         }
-        $_SESSION[self::SESSION_KEY] = $facilityId;
     }
 
     /**
@@ -240,10 +239,8 @@ final class FacilityContextResolver
 
     private function sessionFacilityId(): ?int
     {
-        if (!isset($_SESSION)) {
-            return null;
-        }
-        $facilityId = (int)($_SESSION[self::SESSION_KEY] ?? 0);
+        $facilityId = (int)\OpenEMR\Common\Session\SessionWrapperFactory::getInstance()
+            ->getActiveSession()->get(self::SESSION_KEY,0);
         return $facilityId > 0 ? $facilityId : null;
     }
 
