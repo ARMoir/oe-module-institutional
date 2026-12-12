@@ -54,5 +54,43 @@ jobs:
           exit "$ERR"
 
       - name: Run ED registration regression tests
-        if: hashFiles('tests/native_ed_registration.php') != ''
         run: php -d error_reporting=E_ALL tests/native_ed_registration.php
+
+  database-regression:
+    name: MariaDB ${{ matrix.db }} registration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        db: ['10.11', '11.4', '12.3']
+    services:
+      mariadb:
+        image: mariadb:${{ matrix.db }}
+        env:
+          MARIADB_ROOT_PASSWORD: ci-only-root
+          MARIADB_DATABASE: institutional_ci
+          MARIADB_USER: institutional_ci
+          MARIADB_PASSWORD: ci-only-password
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql
+          coverage: none
+      - name: Test actual module SQL, rollback, and concurrent registration
+        env:
+          INSTITUTIONAL_TEST_DB_DSN: mysql:host=127.0.0.1;port=${{ job.services.mariadb.ports[3306] }};dbname=institutional_ci
+          INSTITUTIONAL_TEST_DB_USER: institutional_ci
+          INSTITUTIONAL_TEST_DB_PASSWORD: ci-only-password
+        run: php -d error_reporting=E_ALL tests/native_ed_registration_db.php
