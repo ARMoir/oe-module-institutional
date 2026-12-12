@@ -150,6 +150,29 @@ def main():
             quick_arrival(pids[0])
             check(counts(pids[0]) == (2, 2, 2, 2), "Registration still works with HL7 disabled")
             check(events(pids[0]) == ["A04", "A08", "A03"], "Disabled HL7 emits no additional message")
+
+            # A deliberately nonconforming receiver: strict by default,
+            # explicit facility-level compatibility setting for the next send.
+            sql(f"""UPDATE oei_settings SET setting_value='1' WHERE facility_id={facility} AND setting_key='hl7_enabled';
+                    INSERT INTO oei_settings (facility_id, setting_key, setting_value, updated_datetime)
+                    VALUES ({facility},'hl7_sending_app','CI-MISMATCH',NOW())
+                    ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value);""")
+
+            def stamp_provider():
+                page.goto(board, wait_until="domcontentloaded")
+                row = page.locator("tr").filter(has=page.locator(f'input[name="episode_id"][value="{second[0]}"]'))
+                with page.expect_navigation(wait_until="domcontentloaded"):
+                    row.locator('button[name="action"][value="stamp_provider"]').click()
+
+            stamp_provider()
+            check(sql(f"SELECT status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
+                  "NACK", "Strict default rejects mismatched MSA-2")
+            sql(f"""INSERT INTO oei_settings (facility_id, setting_key, setting_value, updated_datetime)
+                    VALUES ({facility},'hl7_ack_validate_control_id','0',NOW())
+                    ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value);""")
+            stamp_provider()
+            check(sql(f"SELECT status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
+                  "SENT", "Facility compatibility setting accepts AA with mismatched MSA-2")
         except Exception:
             page.screenshot(path="acceptance-failure.png", full_page=True)
             raise

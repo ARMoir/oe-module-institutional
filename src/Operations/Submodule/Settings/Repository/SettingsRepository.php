@@ -51,6 +51,7 @@ final class SettingsRepository
             'hl7_transport'               => 'MLLP',
             'hl7_mllp_host'               => '127.0.0.1',
             'hl7_mllp_port'               => '2575',
+            'hl7_ack_validate_control_id' => '1',
             'hl7_http_url'                => '',
             'hl7_http_bearer'             => '',
             'hl7_sending_app'             => 'OE-INSTITUTIONAL',

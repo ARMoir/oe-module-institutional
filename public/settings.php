@@ -144,6 +144,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
     foreach ($keys as $k) {
         if (in_array($k, ['hl7_enabled'], true)) {
             $values[$k] = isset($_POST[$k]) ? '1' : '0';
+        } elseif ($k === 'hl7_ack_validate_control_id' && array_key_exists($k, $_POST)) {
+            $values[$k] = $_POST[$k] === '0' ? '0' : '1';
         } elseif (in_array($k, ['institutional_enabled','facility_name','facility_operational_mode','facility_default_context','facility_home_page','facility_enabled_contexts_json'], true)) {
             continue;
         } elseif (array_key_exists($k, $_POST)) {
@@ -623,6 +625,15 @@ if (ob_get_level() > 0) {
                                                 placeholder="2575">
                                         </div>
                                     </div>
+                                </div>
+
+                                <div class="col-12">
+                                    <label class="form-label" for="hl7_ack_validate_control_id"><?= xlt('MLLP ACK control ID validation') ?></label>
+                                    <select name="hl7_ack_validate_control_id" id="hl7_ack_validate_control_id" class="form-select">
+                                        <option value="1" <?= ($settings['hl7_ack_validate_control_id'] ?? '1') !== '0' ? 'selected' : '' ?>><?= xlt('Strict — require MSA-2 to match MSH-10') ?></option>
+                                        <option value="0" <?= ($settings['hl7_ack_validate_control_id'] ?? '1') === '0' ? 'selected' : '' ?>><?= xlt('Compatibility — accept AA without matching control ID') ?></option>
+                                    </select>
+                                    <div class="form-text"><?= xlt('Use compatibility only for known nonconforming receivers. MLLP framing and MSA-1 AA are still required. Applies to this facility only.') ?></div>
                                 </div>
 
                                 <div id="httpFields" class="col-12" style="display:none;">

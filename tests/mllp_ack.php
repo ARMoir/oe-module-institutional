@@ -19,10 +19,18 @@ $cases = [
     ["MSA|AA|\r", 'ABC', false],
     ["ERR|MSA|AA|ABC\r", 'ABC', false],
     ['', 'ABC', false],
+    ["MSA|AA|OTHER\r", null, true],
+    ["MSA|AA|\r", null, true],
+    ["MSA|AA\r", null, true],
+    ["MSA|AE|ABC\r", null, false],
+    ["MSA|AR|\r", null, false],
+    ["ERR|MSA|AA|ABC\r", null, false],
+    ["MSA|AA|\r", '', false],
+    ['', null, false],
 ];
 foreach ($cases as [$ack, $expected, $accepted]) {
     if (MllpTransport::isAcknowledged($ack, $expected) !== $accepted) {
         throw new RuntimeException('Unexpected ACK classification');
     }
 }
-echo "PASS: ACK acceptance requires exact matching control ID and AA status\n";
+echo "PASS: strict and compatibility ACK modes preserve AA requirement\n";

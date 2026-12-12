@@ -113,8 +113,8 @@ final class MllpTransport
                 continue;
             }
             return ($fields[1] ?? '') === 'AA' &&
-                ($fields[2] ?? '') !== '' &&
-                ($expectedControlId === null || $fields[2] === $expectedControlId);
+                ($expectedControlId === null ||
+                    ($expectedControlId !== '' && ($fields[2] ?? '') === $expectedControlId));
         }
         return false;
     }

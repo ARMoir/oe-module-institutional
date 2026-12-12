@@ -32,6 +32,7 @@ use OpenEMR\Modules\Institutional\Operations\Submodule\Settings\Repository\Setti
  *   hl7_transport          MLLP|HTTP
  *   hl7_mllp_host          hostname or IP
  *   hl7_mllp_port          default 2575
+ *   hl7_ack_validate_control_id  1 (strict, default) | 0 (compatibility)
  *   hl7_http_url           full URL for HTTP transport
  *   hl7_http_bearer        optional Bearer token
  *   hl7_sending_app        MSH.3 default OE-INSTITUTIONAL
@@ -176,7 +177,9 @@ final class AdtNotificationService
                 $ack       = $t->send($message);
                 $msh       = explode('|', explode("\r", $message, 2)[0]);
                 $controlId = $msh[9] ?? '';
-                $status    = $controlId !== '' && MllpTransport::isAcknowledged($ack, $controlId)
+                // Strict unless an administrator explicitly opts this facility out.
+                $strictAck = $this->settings->get($facilityId, 'hl7_ack_validate_control_id') !== '0';
+                $status    = MllpTransport::isAcknowledged($ack, $strictAck ? $controlId : null)
                     ? 'SENT' : 'NACK';
                 if ($status === 'NACK') {
                     $errMsg = substr($ack, 0, 500);
