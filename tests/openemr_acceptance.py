@@ -1,9 +1,6 @@
 """Browser acceptance tests against a disposable, installed OpenEMR release."""
-import hashlib
 import os
 import subprocess
-import tempfile
-import zipfile
 from pathlib import Path
 from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright, expect
@@ -73,63 +70,46 @@ def verify_icd10_import(page, facility):
         "href", "https://www.open-emr.org/wiki/index.php/Import_Standard_Tables#Import/Upgrade_and_activate_ICD10"
     )
 
-    # Small deterministic fixture in CMS fixed-width order-file format.
-    # This is not the complete annual CMS distribution.
-    def order_line(sequence, code, valid, short, long):
-        return f"{sequence:05d} {code:<7} {valid} {short:<60} {long}\r\n"
-
-    code_desc = "Type 2 diabetes mellitus without complications"
-    payload = (
-        order_line(1, "E11", 0, "Type 2 diabetes mellitus", "Type 2 diabetes mellitus")
-        + order_line(2, "E119", 1, code_desc, code_desc)
-    ).encode("ascii")
+    # Use the archives shipped with this release exactly as installed.
     staged_dir = "/var/www/localhost/htdocs/openemr/contrib/icd10"
-    with tempfile.TemporaryDirectory() as temp:
-        archive = Path(temp) / "institutional-ci-icd10cm.zip"
-        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            zf.writestr("icd10cm_order_2026.txt", payload)
-        checksum = hashlib.md5(archive.read_bytes()).hexdigest()
-        subprocess.run(COMPOSE + ["exec", "-T", "openemr", "mkdir", "-p", staged_dir], check=True)
-        staged = subprocess.check_output(
-            COMPOSE + ["exec", "-T", "openemr", "find", staged_dir, "-maxdepth", "1", "-name", "*.zip"],
-            text=True,
-        ).strip()
-        # Release images can ship with annual CMS archives already staged.
-        # Move those archives aside inside this disposable CI container so the
-        # native importer sees exactly the deterministic fixture. Do not
-        # delete or alter the bundled files.
-        if staged:
-            backup = subprocess.check_output(
-                COMPOSE + ["exec", "-T", "openemr", "mktemp", "-d", "/tmp/oei-icd10-staging.XXXXXX"],
-                text=True,
-            ).strip()
-            for existing in staged.splitlines():
-                subprocess.run(COMPOSE + ["exec", "-T", "openemr", "mv", existing, backup + "/"], check=True)
-            print("INFO: Isolated bundled ICD-10 archives: " + ", ".join(staged.splitlines()), flush=True)
-        remaining = subprocess.check_output(
-            COMPOSE + ["exec", "-T", "openemr", "find", staged_dir, "-maxdepth", "1", "-name", "*.zip"],
-            text=True,
-        ).strip()
-        check(not remaining, "Disposable ICD-10 staging directory isolated from bundled ZIPs")
-        subprocess.run(COMPOSE + ["cp", str(archive), f"openemr:{staged_dir}/{archive.name}"], check=True)
-        subprocess.run(COMPOSE + ["exec", "-T", "openemr", "chmod", "644", f"{staged_dir}/{archive.name}"], check=True)
+    staged = subprocess.check_output(
+        COMPOSE + ["exec", "-T", "openemr", "find", staged_dir, "-maxdepth", "1", "-name", "*.zip"],
+        text=True,
+    ).strip()
+    check(bool(staged), "OpenEMR ships staged ICD-10 archives")
+    print("INFO: Bundled archives: " + ", ".join(staged.splitlines()), flush=True)
 
-    # Invoke the authenticated handler used by External Data Loads.
-    # This tests import execution, not supported-release ZIP catalog recognition.
-    params = urlencode({"db": "ICD10", "newInstall": "1", "file_checksum": checksum,
-                        "file_revision_date": "2026-01-01", "version": "CI fixture", "rf": "0"})
-    response = page.goto(BASE + "/interface/code_systems/standard_tables_manage.php?" + params,
-                         wait_until="domcontentloaded", timeout=120000)
+    # Ask the native staging endpoint to recognize the shipped filenames and
+    # checksums. Use exactly the installation parameters supplied by its UI,
+    # without modifying the archive contents or supported-release catalog.
+    endpoint = BASE + "/interface/code_systems/"
+    response = page.goto(endpoint + "list_staged.php?db=ICD10", wait_until="domcontentloaded")
+    check(response is not None and response.ok, "Native ICD-10 staging endpoint returns HTTP success")
+    install = page.locator("#ICD10_install_button")
+    check(install.count() == 1, "Native staging recognizes bundled ICD-10 release: " + page.locator("body").inner_text()[:2000])
+    expect(install).to_have_value("INSTALL")
+    metadata = {key: install.get_attribute(key)
+                for key in ("file_checksum", "file_revision_date", "version", "rf")}
+    check(bool(metadata["file_checksum"] and metadata["file_revision_date"]),
+          "Native staging supplies release checksum and revision date")
+    params = urlencode({"db": "ICD10", "newInstall": "1",
+                        **{key: value or "" for key, value in metadata.items()}})
+    response = page.goto(endpoint + "standard_tables_manage.php?" + params,
+                         wait_until="domcontentloaded", timeout=600000)
     check(response is not None and response.ok, "Native ICD-10 import returns HTTP success")
     expect(page.locator("body")).to_contain_text("Successfully installed the following database")
-    check(sql("SELECT CONCAT_WS('|',dx_code,formatted_dx_code,valid_for_coding,active) "
-              "FROM icd10_dx_order_code WHERE dx_code IN ('E11','E119') ORDER BY dx_code;")
-          == "E11|E11|0|1\nE119|E11.9|1|1", "Native importer parses, activates and formats diagnosis rows")
-    check(sql(f"SELECT COUNT(*) FROM standardized_tables_track WHERE name='ICD10' AND file_checksum='{checksum}';") == "1",
+    codable = int(sql("SELECT COUNT(*) FROM icd10_dx_order_code WHERE active=1 AND valid_for_coding='1';"))
+    check(codable > 50000, f"Native importer loaded {codable} active codable ICD-10-CM diagnoses")
+    check(sql("SELECT COUNT(*) FROM icd10_dx_order_code WHERE dx_code='E119' "
+              "AND formatted_dx_code='E11.9' AND active=1 AND valid_for_coding='1';") == "1",
+          "Native importer formats and activates E11.9")
+    check(int(sql("SELECT COUNT(*) FROM standardized_tables_track WHERE name='ICD10';")) == 1,
           "Native importer records the installed revision")
+    print("INFO: Installed ICD-10 revision: " +
+          sql("SELECT CONCAT_WS(' ',revision_version,revision_date) FROM standardized_tables_track WHERE name='ICD10';"),
+          flush=True)
     readiness("PASS")
-    check(sql("SELECT COUNT(*) FROM icd10_dx_order_code WHERE active=1 AND valid_for_coding='1';") == "1",
-          "Exactly one codable fixture diagnosis is active")
+    code_desc = "Type 2 diabetes mellitus without complications"
 
     response = page.goto(BASE + "/interface/patient_file/encounter/find_code_dynamic.php?what=codes&codetype=ICD10",
                          wait_until="domcontentloaded")
