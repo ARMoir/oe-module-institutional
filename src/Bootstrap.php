@@ -15,6 +15,7 @@
 namespace OpenEMR\Modules\Institutional;
 
 use OpenEMR\Common\Logging\SystemLogger;
+use OpenEMR\Common\Session\SessionWrapperFactory;
 use OpenEMR\Menu\MenuEvent;
 use OpenEMR\Modules\Institutional\Core\Domain\CareContext;
 use OpenEMR\Modules\Institutional\Core\Repository\ContextRepository;
@@ -56,7 +57,8 @@ final class Bootstrap
             return $event;
         }
 
-        $menuUserId     = (int)($_SESSION['authUserID'] ?? 0);
+        $menuUserId = (int)SessionWrapperFactory::getInstance()->getActiveSession()->get('authUserID', 0);
+        if ($menuUserId <= 0) { return $event; }
         $facilityProfiles = new FacilityProfileService(null, null, $menuUserId);
         $facilityId = $facilityProfiles->resolveFacilityId(0, $menuUserId);
         if ($facilityId <= 0) { return $event; }
@@ -67,7 +69,7 @@ final class Bootstrap
         // Resolve the active context inside the resolved facility so the first
         // request after login already lands in the correct facility lens.
         if ($manifest->featureEnabled('context_manager')) {
-            $ctxKey = $this->resolveContextForFacility($facilityId);
+            $ctxKey = $this->resolveContextForFacility($facilityId, $menuUserId);
             if ($ctxKey !== CareContext::FULL && CareContext::isValid($ctxKey)) {
                 $manifest = new ContextManifest($manifest, $ctxKey);
             }
@@ -167,13 +169,8 @@ final class Bootstrap
      * Uses the same ContextService + FacilityProfileService path as public pages
      * so menu filtering matches the facility-owned install state on first load.
      */
-    private function resolveContextForFacility(int $facilityId): string
+    private function resolveContextForFacility(int $facilityId, int $userId): string
     {
-        if (!isset($_SESSION)) {
-            return CareContext::FULL;
-        }
-
-        $userId = (int)($_SESSION['authUserID'] ?? 0);
         if ($userId <= 0) {
             return CareContext::FULL;
         }

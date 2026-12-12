@@ -709,6 +709,7 @@ def main():
             page.locator('[name="clearPass"]').fill(os.environ["OPENEMR_TEST_PASSWORD"])
             page.locator("#login-button").click()
             page.locator("#mainMenu").wait_for(state="attached", timeout=60000)
+            expect(page.locator("#mainMenu").get_by_text("Institutional", exact=True)).to_be_visible(timeout=30000)
             board = MODULE + f"/ed_board.php?facility_id={facility}"
             intake = MODULE + f"/intake.php?facility_id={facility}&q={pids[1]}"
 
