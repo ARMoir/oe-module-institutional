@@ -327,11 +327,16 @@ def main():
     
     def events(pid):
         drain()
-        rows = sql(f"""SELECT event_type, status, HEX(message_body), HEX(ack_body)
-                       FROM oei_hl7_outbound_log WHERE pid={int(pid)} ORDER BY id;""")
+        rows = sql(f"""SELECT q.event_type, q.status, HEX(q.message_body), HEX(q.ack_body),
+                              q.episode_id, COALESCE(e.eid,0), COALESCE(e.pid,0), COALESCE(e.facility_id,0)
+                       FROM oei_hl7_outbound_log q
+                       LEFT JOIN oei_episode e ON e.id=q.episode_id
+                       WHERE q.pid={int(pid)} ORDER BY q.id;""")
         result = []
         for row in rows.splitlines():
-            event, status, message_hex, ack_hex = row.split("\t")
+            event, status, message_hex, ack_hex, episode_id, encounter, linked_pid, linked_facility = row.split("\t")
+            check(int(encounter)>0 and int(linked_pid)==int(pid) and int(linked_facility)==facility,
+                  f"{event} outbound log references its originating patient, encounter and facility")
             check(status == "SENT", f"{event} delivered successfully")
             message = bytes.fromhex(message_hex).decode()
             ack = bytes.fromhex(ack_hex).decode()
@@ -344,10 +349,8 @@ def main():
             check(segments["PID"][3] == f"{mrn}^^^CI-FAC^MR~{pid}^^^CI-FAC^PI",
                   f"{event} preserves native MRN and internal patient ID with typed authority")
             check(msh[3] == "CI-FAC", f"{event} derives sending facility from native facility code")
-            encounter = sql(f"SELECT eid FROM oei_episode WHERE pid={int(pid)} ORDER BY id DESC LIMIT 1;")
             check(segments["PV1"][19] == f"{encounter}^^^CI-FAC^VN",
                   f"{event} uses the native encounter identifier")
-            episode_id = sql(f"SELECT id FROM oei_episode WHERE pid={int(pid)} ORDER BY id DESC LIMIT 1;")
             check(segments["PID"][18] == f"{episode_id}^^^CI-FAC^AN",
                   f"{event} identifies the institutional episode as the local account")
             result.append(event)
