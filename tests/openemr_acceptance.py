@@ -67,7 +67,13 @@ def main():
                   ({facility},'hl7_processing_id','T',NOW())
            ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value);""")
 
+    def drain():
+        subprocess.run(COMPOSE + ["exec","-T","--user","apache","-w","/var/www/localhost/htdocs/openemr",
+            "openemr","php","bin/console","background:services","run","--site=default",
+            "--name=oei_hl7_outbound","--force"], check=True)
+    
     def events(pid):
+        drain()
         rows = sql(f"""SELECT event_type, status, HEX(message_body), HEX(ack_body)
                        FROM oei_hl7_outbound_log WHERE pid={int(pid)} ORDER BY id;""")
         result = []
@@ -116,6 +122,8 @@ def main():
                   "Native encounter linkage, class and facility match")
             quick_arrival(pids[0])
             check(counts(pids[0]) == (1, 1, 1, 1), "Duplicate Quick Arrival creates no additional records")
+            check(sql(f"SELECT status,attempt_count FROM oei_hl7_outbound_log WHERE pid={pids[0]};") ==
+                  "PENDING\t0", "Clinical registration queues a message without network delivery")
             check(events(pids[0]) == ["A04"], "Quick Arrival publishes exactly one A04, including duplicate submission")
             
             # Exercise the board's actual status and disposition forms.
@@ -166,25 +174,39 @@ def main():
                     row.locator('button[name="action"][value="stamp_provider"]').click()
 
             stamp_provider()
+            drain()
             check(sql(f"SELECT status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
                   "NACK", "Strict default rejects mismatched MSA-2")
             sql(f"""INSERT INTO oei_settings (facility_id, setting_key, setting_value, updated_datetime)
                     VALUES ({facility},'hl7_ack_validate_control_id','0',NOW())
                     ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value);""")
             stamp_provider()
+            drain()
             check(sql(f"SELECT status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
                   "SENT", "Facility compatibility setting accepts AA with mismatched MSA-2")
             sql(f"""UPDATE oei_settings SET setting_value='CI-COMMIT' WHERE facility_id={facility} AND setting_key='hl7_sending_app';
                     UPDATE oei_settings SET setting_value='1' WHERE facility_id={facility} AND setting_key='hl7_ack_validate_control_id';""")
             stamp_provider()
+            drain()
             check(sql(f"SELECT status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
                   "SENT", "Default positive allowlist accepts CA with matching control ID")
             sql(f"""INSERT INTO oei_settings (facility_id, setting_key, setting_value, updated_datetime)
                     VALUES ({facility},'hl7_ack_accepted_codes','AA',NOW())
                     ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value);""")
             stamp_provider()
+            drain()
             check(sql(f"SELECT status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
                   "NACK", "AA-only configuration does not accept CA")
+            sql(f"""UPDATE oei_settings SET setting_value='CI-DROP' WHERE facility_id={facility} AND setting_key='hl7_sending_app';""")
+            stamp_provider()
+            before = sql(f"SELECT HEX(message_body) FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;")
+            drain()
+            check(sql(f"SELECT status,attempt_count FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
+                  "RETRY\t1", "Transport failure retains a retryable message")
+            sql(f"UPDATE oei_hl7_outbound_log SET next_attempt_datetime=NOW() WHERE pid={pids[1]} AND status='RETRY';")
+            drain()
+            check(sql(f"SELECT status,attempt_count,HEX(message_body) FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
+                  "SENT\t2\t" + before, "Retry preserves exact payload and increments attempt count")
         except Exception:
             page.screenshot(path="acceptance-failure.png", full_page=True)
             raise

@@ -14,8 +14,22 @@
 
 namespace OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Repository;
 
+use OpenEMR\Common\Database\QueryUtils;
+
 final class Hl7OutboundLogRepository
 {
+    public function enqueue(int $episodeId, int $pid, int $facilityId, string $eventType,
+        string $transport, string $endpoint, string $message): void
+    {
+        QueryUtils::sqlStatementThrowException(
+            "INSERT INTO oei_hl7_outbound_log
+                (episode_id,pid,facility_id,event_type,transport_type,endpoint,message_body,status,
+                 queued_datetime,next_attempt_datetime,sent_datetime)
+             VALUES (?,?,?,?,?,?,?,'PENDING',NOW(),NOW(),NOW())",
+            [$episodeId,$pid,$facilityId,$eventType,$transport,$endpoint,$message], true
+        );
+    }
+
     public function record(
         int     $episodeId,
         int     $pid,
@@ -50,7 +64,7 @@ final class Hl7OutboundLogRepository
         }
         $res = sqlStatement(
             "SELECT id, episode_id, pid, event_type, transport_type, endpoint,
-                    status, ack_body, error_message, sent_datetime
+                    status, attempt_count, queued_datetime, last_attempt_datetime, next_attempt_datetime, ack_body, error_message, sent_datetime
              FROM oei_hl7_outbound_log
              WHERE facility_id = ?
              ORDER BY id DESC

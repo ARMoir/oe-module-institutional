@@ -609,13 +609,18 @@ CREATE TABLE IF NOT EXISTS `oei_hl7_outbound_log`
     `endpoint`       varchar(500)        NOT NULL,
     `message_body`   mediumtext          NOT NULL,
     `ack_body`       mediumtext DEFAULT NULL,
-    `status`         varchar(10)         NOT NULL COMMENT 'SENT|NACK|ERROR',
+    `status`         varchar(10)         NOT NULL COMMENT 'PENDING|SENDING|RETRY|SENT|NACK|ERROR',
+    `attempt_count`  int unsigned       NOT NULL DEFAULT 0,
+    `queued_datetime` datetime DEFAULT NULL,
+    `last_attempt_datetime` datetime DEFAULT NULL,
+    `next_attempt_datetime` datetime DEFAULT NULL,
     `error_message`  text       DEFAULT NULL,
     `sent_datetime`  datetime            NOT NULL,
     PRIMARY KEY (`id`),
     KEY `idx_hl7_log_facility` (`facility_id`, `sent_datetime`),
     KEY `idx_hl7_log_episode` (`episode_id`),
-    KEY `idx_hl7_log_status` (`facility_id`, `status`, `sent_datetime`)
+    KEY `idx_hl7_log_status` (`facility_id`, `status`, `sent_datetime`),
+    KEY `idx_hl7_queue` (`facility_id`, `status`, `id`, `next_attempt_datetime`)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_general_ci COMMENT ='HL7 v2 ADT outbound message log';
@@ -999,6 +1004,13 @@ CREATE TABLE IF NOT EXISTS `oei_user_context`
 -- ─────────────────────────────────────────────────────────────────────
 INSERT IGNORE INTO `oei_schema_version` (`version`, `applied_datetime`)
 VALUES ('0.40.0', NOW());
+
+INSERT IGNORE INTO background_services (name, title, active, execute_interval, function, require_once, sort_order)
+VALUES ('oei_hl7_outbound', 'Institutional HL7 outbound queue', 1, 1, 'oei_hl7_outbound_worker',
+        '/interface/modules/custom_modules/oe-module-institutional/hl7_outbound_worker.php', 100);
+
+INSERT IGNORE INTO `oei_schema_version` (`version`, `applied_datetime`)
+VALUES ('0.40.1', NOW());
 
 /*!40101 SET CHARACTER_SET_CLIENT = @OLD_CHARACTER_SET_CLIENT */;
 /*!40101 SET CHARACTER_SET_RESULTS = @OLD_CHARACTER_SET_RESULTS */;

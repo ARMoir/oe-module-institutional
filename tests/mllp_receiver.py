@@ -1,5 +1,9 @@
 """Disposable synthetic MLLP receiver for installed OpenEMR acceptance."""
 import socketserver
+import threading
+
+seen = set()
+seen_lock = threading.Lock()
 
 
 class Handler(socketserver.BaseRequestHandler):
@@ -18,6 +22,11 @@ class Handler(socketserver.BaseRequestHandler):
         msh = data[1:].split(b"\r", 1)[0].split(b"|")
         if len(msh) < 12 or msh[10] != b"T":
             return
+        if msh[2] == b"CI-DROP":
+            with seen_lock:
+                if msh[9] not in seen:
+                    seen.add(msh[9])
+                    return
         control_id = b'CI-WRONG-ID' if msh[2] == b'CI-MISMATCH' else msh[9]
         code = b"CA" if msh[2] == b"CI-COMMIT" else b"AA"
         ack = (b"MSH|^~\\&|CI|TEST|OE|TEST|||" + b"ACK|CI-ACK|T|2.5.1\r"

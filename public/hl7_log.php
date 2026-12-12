@@ -135,6 +135,8 @@ $hlEndpoint  = $hlTransport === 'HTTP'
             <th><?= xlt('Endpoint') ?></th>
             <th><?= xlt('Status') ?></th>
             <th><?= xlt('ACK') ?></th>
+            <th><?= xlt('Attempts') ?></th>
+            <th><?= xlt('Next attempt') ?></th>
             <th><?= xlt('Error') ?></th>
             <th></th>
           </tr>
@@ -146,7 +148,7 @@ $hlEndpoint  = $hlTransport === 'HTTP'
             if (preg_match('/(?:^|\r)MSA\|([A-Z]{2})(?:\||\r|$)/', (string)($r['ack_body'] ?? ''), $match)) {
                 $ackCode = $match[1];
             }
-            $badgeCls = match ($st) { 'sent' => 'badge-sent', 'nack' => 'badge-nack', default => 'badge-error' };
+            $badgeCls = match ($st) { 'sent' => 'badge-sent', 'nack' => 'badge-nack', 'pending','sending','retry' => 'text-bg-secondary', default => 'badge-error' };
             ?>
           <tr>
             <td class="text-nowrap small"><?= htmlspecialchars((string)$r['sent_datetime']) ?></td>
@@ -157,6 +159,8 @@ $hlEndpoint  = $hlTransport === 'HTTP'
             <td class="small text-muted text-truncate" style="max-width:180px;"><?= htmlspecialchars((string)$r['endpoint']) ?></td>
             <td><span class="badge <?= $badgeCls ?>"><?= htmlspecialchars(strtoupper($st)) ?></span></td>
             <td><code><?= htmlspecialchars($ackCode ?: '—') ?></code></td>
+            <td><?= empty($r['queued_datetime']) ? '—' : (int)$r['attempt_count'] ?></td>
+            <td class="small"><?= htmlspecialchars((string)($r['next_attempt_datetime'] ?? '—')) ?></td>
             <td class="small text-danger text-truncate" style="max-width:200px;">
               <?= htmlspecialchars((string)($r['error_message'] ?? '')) ?>
             </td>
@@ -167,7 +171,7 @@ $hlEndpoint  = $hlTransport === 'HTTP'
           </tr>
         <?php endforeach; ?>
         <?php if (empty($rows)): ?>
-          <tr><td colspan="10" class="text-center text-muted py-4"><?= xlt('No messages sent yet') ?></td></tr>
+          <tr><td colspan="12" class="text-center text-muted py-4"><?= xlt('No outbound messages yet') ?></td></tr>
         <?php endif; ?>
         </tbody>
       </table>

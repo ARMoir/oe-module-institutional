@@ -16,12 +16,10 @@ namespace OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service;
 
 use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Builder\AdtMessageBuilder;
 use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Repository\Hl7OutboundLogRepository;
-use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Transport\HttpTransport;
-use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Transport\MllpTransport;
 use OpenEMR\Modules\Institutional\Operations\Submodule\Settings\Repository\SettingsRepository;
 
 /**
- * Orchestrates ADT message generation and delivery.
+ * Generates an immutable outbound message and enqueues it without network I/O.
  *
  * Designed to be called fire-and-forget from existing service hooks.
  * Errors are caught, logged, and never bubble up to the caller —
@@ -144,61 +142,15 @@ final class AdtNotificationService
         }
     }
 
-    private function sendAndLog(
-        string $eventCode,
-        string $message,
-        array  $episode,
-        int    $facilityId
-    ): void {
-        $pid       = (int)($episode['pid'] ?? 0);
-        $eid       = (int)($episode['id'] ?? 0);
+    private function sendAndLog(string $eventCode, string $message, array $episode, int $facilityId): void
+    {
         $transport = strtoupper($this->settings->get($facilityId, 'hl7_transport') ?: 'MLLP');
-
-        $status   = 'ERROR';
-        $ack      = null;
-        $errMsg   = null;
-        $endpoint = '';
-
-        try {
-            if ($transport === 'HTTP') {
-                $url       = $this->settings->get($facilityId, 'hl7_http_url');
-                $bearer    = $this->settings->get($facilityId, 'hl7_http_bearer') ?: null;
-                $endpoint  = $url;
-                $t         = new HttpTransport($url, 10, [], $bearer ?: null);
-                $ack       = $t->send($message);
-                $status    = 'SENT';
-
-            } else {
-                // Default: MLLP
-                $host      = $this->settings->get($facilityId, 'hl7_mllp_host') ?: '127.0.0.1';
-                $port      = (int)($this->settings->get($facilityId, 'hl7_mllp_port') ?: '2575');
-                $endpoint  = "{$host}:{$port}";
-                $connectTimeout = max(1, min(120, (int)$this->settings->get($facilityId, 'hl7_mllp_connect_timeout')));
-                $ackTimeout = max(1, min(300, (int)$this->settings->get($facilityId, 'hl7_mllp_ack_timeout')));
-                $t         = new MllpTransport($host, $port, $connectTimeout, $ackTimeout);
-                $ack       = $t->send($message);
-                $msh       = explode('|', explode("\r", $message, 2)[0]);
-                $controlId = $msh[9] ?? '';
-                // Strict unless an administrator explicitly opts this facility out.
-                $strictAck = $this->settings->get($facilityId, 'hl7_ack_validate_control_id') !== '0';
-                $acceptedCodes = explode(',', $this->settings->get($facilityId, 'hl7_ack_accepted_codes'));
-                $status    = MllpTransport::isAcknowledged($ack, $strictAck ? $controlId : null, $acceptedCodes)
-                    ? 'SENT' : 'NACK';
-                if ($status === 'NACK') {
-                    $errMsg = substr($ack, 0, 500);
-                }
-            }
-
-        } catch (\Throwable $e) {
-            $status = 'ERROR';
-            $errMsg = substr($e->getMessage(), 0, 1000);
-        }
-
-        $this->log->record(
-            $eid, $pid, $facilityId,
-            $eventCode, $transport, $endpoint,
-            $message, $status, $ack, $errMsg
-        );
+        $endpoint = $transport === 'HTTP'
+            ? $this->settings->get($facilityId, 'hl7_http_url')
+            : ($this->settings->get($facilityId, 'hl7_mllp_host') ?: '127.0.0.1') . ':'
+                . ((int)($this->settings->get($facilityId, 'hl7_mllp_port') ?: '2575'));
+        $this->log->enqueue((int)$episode['id'], (int)$episode['pid'], $facilityId,
+            $eventCode, $transport, $endpoint, $message);
     }
 
     // -----------------------------------------------------------------------

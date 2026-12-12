@@ -660,7 +660,7 @@ if (ob_get_level() > 0) {
                                     <label class="form-label" for="hl7_mllp_ack_timeout"><?= xlt('MLLP ACK timeout (seconds)') ?></label>
                                     <input type="number" min="1" max="300" name="hl7_mllp_ack_timeout" id="hl7_mllp_ack_timeout" class="form-control"
                                         value="<?= attr($settings['hl7_mllp_ack_timeout'] ?? '30') ?>" required>
-                                    <div class="form-text"><?= xlt('Delivery is synchronous; long timeouts may delay the clinical workflow.') ?></div>
+                                    <div class="form-text"><?= xlt('ACK timeout applies to the background worker, not the clinical request.') ?></div>
                                 </div>
 
                                 <div id="httpFields" class="col-12" style="display:none;">

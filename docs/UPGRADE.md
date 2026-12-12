@@ -35,3 +35,33 @@ If your existing `oei_location` table is an older ADT-lite schema with different
 
 ## Why we do it this way
 We keep schema authoritative in `table.sql` so installs are deterministic and match project expectations.
+
+## Durable outbound HL7 queue (0.40.1)
+
+For an existing MariaDB installation, back up the database and apply
+`sql/upgrade-hl7-queue.sql` before deploying the updated module. It adds
+queue fields without deleting or re-sending historic rows. Fresh installations
+use `table.sql`. Do not drop tables containing clinical data.
+
+The worker is registered in OpenEMR's background services as
+`oei_hl7_outbound`. Configure a dedicated CLI scheduler (e.g. once per minute)
+under the existing OpenEMR web-server OS account, using the correct site:
+
+```sh
+php bin/console background:services run --site=default --name=oei_hl7_outbound --force
+```
+
+The worker is CLI-only; browser-triggered background services do not perform
+delivery. Verify that the scheduler is running before enabling production HL7.
+One native lease serializes worker invocations. The oldest pending message
+per facility is sent first; transport failures retry after 60 seconds, up to
+five total attempts. NACKs and exhausted retries remain terminal and visible
+in the log; later messages may then proceed. Disabled facilities pause their
+queue. Changing the destination pauses existing queued records instead of
+silently rerouting them. ACK policy and timeout settings are read at delivery.
+Retries preserve the exact HL7 message (including MSH-10). Delivery is
+at-least-once, not exactly-once; a receiver must deduplicate if its ACK is lost.
+Existing log rows have no known attempt count and are not replayed.
+Clinical commits and queue insertion are separate in the current hooks, so a
+database failure between them can still lose an event; atomic outbox integration
+and operator-controlled replay remain follow-up work.

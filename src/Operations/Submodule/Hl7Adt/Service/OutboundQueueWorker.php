@@ -1,0 +1,112 @@
+<?php
+/** @author Alex Moir */
+declare(strict_types=1);
+
+namespace OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service;
+
+use OpenEMR\Common\Database\QueryUtils;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Transport\HttpTransport;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Transport\MllpTransport;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Settings\Repository\SettingsRepository;
+
+final class OutboundQueueWorker
+{
+    private const MAX_ATTEMPTS = 5;
+    private const RETRY_SECONDS = 60;
+
+    public function __construct(private readonly SettingsRepository $settings) {}
+
+    // Invoke only through the native background runner, which holds a per-service
+    // database lease. Never run from the clinician's request.
+    public function run(): void
+    {
+        if (PHP_SAPI !== 'cli') {
+            return;
+        }
+        if (!QueryUtils::querySingleRow(
+            "SELECT mod_active FROM modules WHERE mod_directory='oe-module-institutional' AND mod_active=1", [], false
+        )) {
+            return;
+        }
+        // An interrupted attempt may have reached its destination. Retain the
+        // identical message ID; the recipient must deduplicate retransmission.
+        $this->write("UPDATE oei_hl7_outbound_log
+            SET status=IF(attempt_count>=?,'ERROR','RETRY'),
+                next_attempt_datetime=NOW(),
+                error_message='Previous delivery interrupted; outcome unknown'
+            WHERE status='SENDING'", [self::MAX_ATTEMPTS]);
+        $started = hrtime(true);
+        for ($i = 0; $i < 20 && hrtime(true) - $started < 20000000000; ++$i) {
+            $row = QueryUtils::querySingleRow(
+                "SELECT q.* FROM oei_hl7_outbound_log q
+                 JOIN oei_settings s ON s.facility_id=q.facility_id AND s.setting_key='hl7_enabled' AND s.setting_value='1'
+                 WHERE q.status IN ('PENDING','RETRY') AND q.next_attempt_datetime<=NOW()
+                 AND NOT EXISTS (SELECT 1 FROM oei_hl7_outbound_log older
+                   WHERE older.facility_id=q.facility_id AND older.id<q.id
+                   AND older.status IN ('PENDING','RETRY','SENDING'))
+                 ORDER BY q.id LIMIT 1", [], false
+            );
+            if (!$row) {
+                break;
+            }
+            $this->deliver($row);
+        }
+    }
+
+    private function deliver(array $row): void
+    {
+        $id = (int)$row['id'];
+        $facility = (int)$row['facility_id'];
+        $transport = strtoupper($this->settings->get($facility,'hl7_transport') ?: 'MLLP');
+        $host = $this->settings->get($facility,'hl7_mllp_host') ?: '127.0.0.1';
+        $port = (int)($this->settings->get($facility,'hl7_mllp_port') ?: '2575');
+        $endpoint = $transport === 'HTTP' ? $this->settings->get($facility,'hl7_http_url') : "{$host}:{$port}";
+        if ($this->settings->get($facility,'hl7_enabled') !== '1' ||
+            $transport !== $row['transport_type'] || $endpoint !== $row['endpoint']) {
+            // Do not silently redirect queued clinical data to a new destination.
+            $this->write("UPDATE oei_hl7_outbound_log SET status='RETRY',
+                next_attempt_datetime=DATE_ADD(NOW(),INTERVAL 60 SECOND),
+                error_message='Delivery paused: interface disabled or destination changed' WHERE id=?", [$id]);
+            return;
+        }
+        $attempt = (int)$row['attempt_count'] + 1;
+        $this->write("UPDATE oei_hl7_outbound_log SET status='SENDING',attempt_count=?,
+            last_attempt_datetime=NOW(),sent_datetime=NOW() WHERE id=?", [$attempt,$id]);
+        $status = 'ERROR';
+        $ack = null;
+        $error = null;
+        try {
+            if ($transport === 'HTTP') {
+                $bearer = $this->settings->get($facility,'hl7_http_bearer') ?: null;
+                $ack = (new HttpTransport($endpoint,10,[],$bearer))->send($row['message_body']);
+                $status = 'SENT';
+            } elseif ($transport === 'MLLP') {
+                $connect = max(1,min(120,(int)$this->settings->get($facility,'hl7_mllp_connect_timeout')));
+                $timeout = max(1,min(300,(int)$this->settings->get($facility,'hl7_mllp_ack_timeout')));
+                $ack = (new MllpTransport($host,$port,$connect,$timeout))->send($row['message_body']);
+                $msh = explode('|',explode("\r",$row['message_body'],2)[0]);
+                $strict = $this->settings->get($facility,'hl7_ack_validate_control_id') !== '0';
+                $codes = explode(',',$this->settings->get($facility,'hl7_ack_accepted_codes'));
+                $status = MllpTransport::isAcknowledged($ack,$strict ? ($msh[9] ?? '') : null,$codes) ? 'SENT' : 'NACK';
+                if ($status === 'NACK') {
+                    $error = 'Negative, unaccepted or mismatched acknowledgment';
+                }
+            } else {
+                throw new \RuntimeException('Unsupported transport');
+            }
+        } catch (\Throwable) {
+            // Transport failures may be transient; application NACKs are not
+            // automatically replayed. Never put response payloads in error text.
+            $status = $attempt < self::MAX_ATTEMPTS ? 'RETRY' : 'ERROR';
+            $error = 'Transport failed or acknowledgment missing; delivery outcome may be unknown';
+        }
+        $this->write("UPDATE oei_hl7_outbound_log SET status=?,ack_body=?,error_message=?,
+            next_attempt_datetime=IF(?='RETRY',DATE_ADD(NOW(),INTERVAL ? SECOND),NULL) WHERE id=?",
+            [$status,$ack,$error,$status,self::RETRY_SECONDS,$id]);
+    }
+
+    private function write(string $sql, array $binds): void
+    {
+        QueryUtils::sqlStatementThrowException($sql,$binds,true);
+    }
+}
