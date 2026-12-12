@@ -62,7 +62,7 @@ jobs:
             docker compose -f tests/openemr-compose.yml exec -T --user apache -w /var/www/localhost/htdocs/openemr openemr \
               php bin/console openemr:zfc-module --site=default --modname=oe-module-institutional --modaction="$operation"
           done
-      - name: Verify real registration workflow in Chromium
+      - name: Verify registration, HL7 and native ICD-10 import in Chromium
         run: python tests/openemr_acceptance.py
       - name: Collect diagnostics
         if: failure() && env.OPENEMR_TEST_PASSWORD != ''

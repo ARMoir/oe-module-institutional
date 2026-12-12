@@ -1,7 +1,11 @@
 """Browser acceptance tests against a disposable, installed OpenEMR release."""
+import hashlib
 import os
 import subprocess
+import tempfile
+import zipfile
 from pathlib import Path
+from urllib.parse import urlencode
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +48,83 @@ def linked(pid, facility):
             AND f.formdir='newpatient' AND f.deleted=0
         WHERE e.pid={int(pid)} AND e.facility_id={int(facility)} AND e.status='ACTIVE'
     """).split("\t")
+
+
+def verify_icd10_import(page, facility):
+    """Exercise the native ZIP importer and diagnosis finder on a disposable release."""
+    if os.environ.get("INSTITUTIONAL_ACCEPTANCE") != "1" or os.environ.get("GITHUB_ACTIONS") != "true":
+        raise RuntimeError("Run only in the disposable GitHub Actions environment")
+
+    check(sql("SELECT COUNT(*) FROM icd10_dx_order_code WHERE active=1 AND valid_for_coding='1';") == "0",
+          "Fresh release has no active codable ICD-10-CM terminology")
+    onboarding = MODULE + f"/onboarding.php?facility_id={facility}"
+
+    def readiness(status):
+        response = page.goto(onboarding, wait_until="domcontentloaded")
+        check(response is not None and response.ok, "Onboarding returns HTTP success")
+        row = page.locator(".check-row").filter(has_text="ICD-10-CM diagnosis terminology")
+        expect(row).to_have_count(1)
+        expect(row.locator(".badge")).to_contain_text(status)
+        return row
+
+    row = readiness("WARN")
+    expect(row).to_contain_text("No active ICD-10-CM diagnosis codes")
+    expect(row.get_by_role("link", name="OpenEMR terminology import documentation")).to_have_attribute(
+        "href", "https://www.open-emr.org/wiki/index.php/Import_Standard_Tables#Import/Upgrade_and_activate_ICD10"
+    )
+
+    # Small deterministic fixture in CMS fixed-width order-file format.
+    # This is not the complete annual CMS distribution.
+    def order_line(sequence, code, valid, short, long):
+        return f"{sequence:05d} {code:<7} {valid} {short:<60} {long}\r\n"
+
+    code_desc = "Type 2 diabetes mellitus without complications"
+    payload = (
+        order_line(1, "E11", 0, "Type 2 diabetes mellitus", "Type 2 diabetes mellitus")
+        + order_line(2, "E119", 1, code_desc, code_desc)
+    ).encode("ascii")
+    staged_dir = "/var/www/localhost/htdocs/openemr/contrib/icd10"
+    with tempfile.TemporaryDirectory() as temp:
+        archive = Path(temp) / "institutional-ci-icd10cm.zip"
+        with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("icd10cm_order_2026.txt", payload)
+        checksum = hashlib.md5(archive.read_bytes()).hexdigest()
+        subprocess.run(COMPOSE + ["exec", "-T", "openemr", "mkdir", "-p", staged_dir], check=True)
+        staged = subprocess.check_output(
+            COMPOSE + ["exec", "-T", "openemr", "find", staged_dir, "-maxdepth", "1", "-name", "*.zip"],
+            text=True,
+        ).strip()
+        check(not staged, "Disposable ICD-10 staging directory has no other ZIPs")
+        subprocess.run(COMPOSE + ["cp", str(archive), f"openemr:{staged_dir}/{archive.name}"], check=True)
+        subprocess.run(COMPOSE + ["exec", "-T", "openemr", "chmod", "644", f"{staged_dir}/{archive.name}"], check=True)
+
+    # Invoke the authenticated handler used by External Data Loads.
+    # This tests import execution, not supported-release ZIP catalog recognition.
+    params = urlencode({"db": "ICD10", "newInstall": "1", "file_checksum": checksum,
+                        "file_revision_date": "2026-01-01", "version": "CI fixture", "rf": "0"})
+    response = page.goto(BASE + "/interface/code_systems/standard_tables_manage.php?" + params,
+                         wait_until="domcontentloaded", timeout=120000)
+    check(response is not None and response.ok, "Native ICD-10 import returns HTTP success")
+    expect(page.locator("body")).to_contain_text("Successfully installed the following database")
+    check(sql("SELECT CONCAT_WS('|',dx_code,formatted_dx_code,valid_for_coding,active) "
+              "FROM icd10_dx_order_code WHERE dx_code IN ('E11','E119') ORDER BY dx_code;")
+          == "E11|E11|0|1\nE119|E11.9|1|1", "Native importer parses, activates and formats diagnosis rows")
+    check(sql(f"SELECT COUNT(*) FROM standardized_tables_track WHERE name='ICD10' AND file_checksum='{checksum}';") == "1",
+          "Native importer records the installed revision")
+    readiness("PASS")
+    check(sql("SELECT COUNT(*) FROM icd10_dx_order_code WHERE active=1 AND valid_for_coding='1';") == "1",
+          "Exactly one codable fixture diagnosis is active")
+
+    response = page.goto(BASE + "/interface/patient_file/encounter/find_code_dynamic.php?what=codes&codetype=ICD10",
+                         wait_until="domcontentloaded")
+    check(response is not None and response.ok, "Native diagnosis finder loads")
+    search = page.locator("#my_data_table_filter input")
+    expect(search).to_be_visible()
+    search.fill("E11.9")
+    result = page.locator("#my_data_table tbody tr").filter(has_text="E11.9")
+    expect(result).to_have_count(1, timeout=30000)
+    expect(result).to_contain_text(code_desc)
+    print("PASS: Native ICD-10 code finder returns imported diagnosis E11.9", flush=True)
 
 
 def main():
@@ -385,6 +466,7 @@ def main():
                   "HTTP endpoint saves when selected")
             check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_mllp_port';") == "2576",
                   "Inactive MLLP configuration preserved")
+            verify_icd10_import(page, facility)
         except Exception:
             page.screenshot(path="acceptance-failure.png", full_page=True)
             raise
