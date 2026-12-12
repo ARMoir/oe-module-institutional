@@ -86,8 +86,9 @@ final class MllpTransport
             if ($remaining <= 0) {
                 break;
             }
-            stream_set_timeout($socket, (int)floor($remaining / 1000000000),
-                (int)ceil(($remaining % 1000000000) / 1000));
+            $remainingMicros = (int)ceil($remaining / 1000);
+            stream_set_timeout($socket, intdiv($remainingMicros, 1000000),
+                $remainingMicros % 1000000);
             $chunk = fread($socket, 4096);
             if ($chunk === false || $chunk === '') {
                 break;

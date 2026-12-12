@@ -126,6 +126,7 @@ def main():
             row = page.locator("tr").filter(has=page.locator(f'input[name="episode_id"][value="{first[0]}"]'))
             form = row.locator("form").filter(has=page.locator('input[name="action"][value="set_disposition"]'))
             form.locator('[name="disposition"]').select_option("DISCHARGE")
+            page.once("dialog", lambda dialog: dialog.accept())
             with page.expect_navigation(wait_until="domcontentloaded"):
                 form.locator("button").click()
             check(events(pids[0]) == ["A04", "A08", "A03"], "Discharge emits A03")
