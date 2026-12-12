@@ -1,0 +1,32 @@
+# Disposable release-image integration environment. Never use with clinical data.
+services:
+  mysql:
+    image: mariadb:12.3.4
+    command: ['mariadbd', '--character-set-server=utf8mb4']
+    environment:
+      MYSQL_ROOT_PASSWORD: ci-only-root
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+  openemr:
+    image: openemr/openemr:${OPENEMR_VERSION:?set release version}
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_ROOT_PASS: ci-only-root
+      MYSQL_USER: openemr
+      MYSQL_PASS: ci-only-database
+      OE_USER: admin
+      OE_PASS: Institutional-CI-2026!
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:8443:443'
+    healthcheck:
+      test: [CMD, /usr/bin/curl, --fail, --insecure, --location, --show-error, --silent, https://localhost/meta/health/readyz]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
