@@ -193,6 +193,8 @@ final class EpisodeRepository
         $sql = "SELECT
                     e.id, e.pid, e.eid, e.facility_id, e.type, e.start_datetime, e.chief_complaint,
                     e.acuity_esi, e.provider_user_id, e.status, e.disposition, e.last_status_update,
+                    p.pid AS acl_patient_pid,p.squad AS acl_squad,
+                    fe.encounter AS acl_encounter,fe.sensitivity AS acl_sensitivity,
                     l.name AS location_name,
                     l.location_type AS location_type,
                     bhs.observation_level AS bh_observation_level,
@@ -223,6 +225,8 @@ final class EpisodeRepository
                         LIMIT 1
                     ) AS workflow_status
                 FROM oei_episode e
+                LEFT JOIN patient_data p ON p.pid=e.pid
+                LEFT JOIN form_encounter fe ON fe.pid=e.pid AND fe.encounter=e.eid
                 LEFT JOIN oei_bh_boarding bh ON bh.episode_id = e.id
                 LEFT JOIN oei_episode_location h
                   ON h.episode_id = e.id AND h.end_datetime IS NULL
@@ -244,6 +248,8 @@ final class EpisodeRepository
         $res = sqlStatement($sql, [$facilityId]);
         $rows = [];
         while ($row = sqlFetchArray($res)) {
+            if (!\OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::canReadClinicalRow($row)) { continue; }
+            unset($row['acl_patient_pid'],$row['acl_squad'],$row['acl_encounter'],$row['acl_sensitivity']);
             $rows[] = $row;
         }
         return $rows;

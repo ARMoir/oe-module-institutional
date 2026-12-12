@@ -26,11 +26,35 @@ final class FacilityRequestScope
             && ($eid===null || $eid===(int)($episode['eid']??0));
     }
 
-    /** Scope explicit operational episode references; not a replacement for native patient ACL. */
+    /** Apply native clinical read, patient squad and linked encounter sensitivity checks.
+     * ACL metadata must be supplied by trusted database queries, never by request data.
+     */
+    public static function canReadClinicalRow(array $row, ?callable $check = null): bool
+    {
+        $check ??= static fn(string $section,string $value): bool => AclGuard::check($section,$value);
+        if (!$check('patients','med') || (int)($row['acl_patient_pid']??0)!==(int)($row['pid']??0)
+            || (int)($row['pid']??0)<=0 || !array_key_exists('acl_squad',$row)) { return false; }
+        $squad=trim((string)$row['acl_squad']);
+        if ($squad!=='' && !$check('squads',$squad)) { return false; }
+        // Legacy episodes may have no native encounter. If a link exists, a
+        // missing or mismatched native encounter cannot be treated as public.
+        $eid=(int)($row['eid']??0);
+        if ($eid>0 && ((int)($row['acl_encounter']??0)!==$eid || !array_key_exists('acl_sensitivity',$row))) { return false; }
+        $sensitivity=trim((string)($row['acl_sensitivity']??''));
+        return $sensitivity==='' || $check('sensitivities',$sensitivity);
+    }
+
+    /** Scope explicit clinical episode references before dispatch. */
     public static function requireEpisode(int $facilityId,int $episodeId,?int $pid=null,?int $eid=null): array
     {
-        $row=$episodeId>0?sqlQuery("SELECT id,pid,eid,facility_id FROM oei_episode WHERE id=? AND facility_id=? LIMIT 1",[$episodeId,$facilityId]):null;
-        if (!$row || !self::matches($row,$facilityId,$pid,$eid)) {
+        $row=$episodeId>0?sqlQuery("SELECT e.id,e.pid,e.eid,e.facility_id,
+                p.pid AS acl_patient_pid,p.squad AS acl_squad,
+                fe.encounter AS acl_encounter,fe.sensitivity AS acl_sensitivity
+            FROM oei_episode e
+            LEFT JOIN patient_data p ON p.pid=e.pid
+            LEFT JOIN form_encounter fe ON fe.pid=e.pid AND fe.encounter=e.eid
+            WHERE e.id=? AND e.facility_id=? LIMIT 1",[$episodeId,$facilityId]):null;
+        if (!$row || !self::matches($row,$facilityId,$pid,$eid) || !self::canReadClinicalRow($row)) {
             http_response_code(404);
             exit(function_exists('xlt')?xlt('Episode not found in selected facility'):'Episode not found in selected facility');
         }

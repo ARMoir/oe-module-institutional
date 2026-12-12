@@ -16,6 +16,7 @@ namespace OpenEMR\Modules\Institutional\Shared\Submodule\EpisodeDocuments\Contro
 
 use OpenEMR\Common\Csrf\CsrfUtils;
 use OpenEMR\Common\Session\SessionWrapperFactory;
+use OpenEMR\Modules\Institutional\Core\Service\AclGuard;
 use OpenEMR\Modules\Institutional\Shared\Submodule\EpisodeDocuments\Repository\EpisodeDocumentRepository;
 use OpenEMR\Modules\Institutional\Shared\Submodule\EpisodeDocuments\Service\EpisodeDocumentService;
 
@@ -34,6 +35,7 @@ final class EpisodeDocumentController
      */
     public function handle(int $episodeId, int $pid, int $facilityId, ?int $userId): array
     {
+        AclGuard::requireSection('patients','docs');
         $action  = $_GET['action'] ?? '';
         $message = '';
         $error   = '';
@@ -43,7 +45,8 @@ final class EpisodeDocumentController
             $docId = (int)$_GET['doc_id'];
             $doc   = $this->repo->findById($docId);
             // Verify document belongs to this episode (ownership check)
-            if (!$doc || (int)$doc['episode_id'] !== $episodeId) {
+            if (!$doc || (int)$doc['episode_id'] !== $episodeId || (int)$doc['facility_id'] !== $facilityId
+                || (int)$doc['pid'] !== $pid || !empty($doc['is_deleted'])) {
                 http_response_code(403);
                 exit('Access denied.');
             }
@@ -61,9 +64,11 @@ final class EpisodeDocumentController
             $postAction = (string)($_POST['post_action'] ?? 'upload');
 
             if ($postAction === 'delete') {
+                AclGuard::requireSection('patients','docs_rm');
                 $docId = (int)($_POST['doc_id'] ?? 0);
                 $doc   = $this->repo->findById($docId);
-                if ($doc && (int)$doc['episode_id'] === $episodeId) {
+                if ($doc && (int)$doc['episode_id'] === $episodeId && (int)$doc['facility_id'] === $facilityId
+                    && (int)$doc['pid'] === $pid && empty($doc['is_deleted'])) {
                     $this->service->deleteFile($doc);
                     $this->repo->softDelete($docId, $userId);
                     $message = 'Document removed.';
@@ -73,6 +78,7 @@ final class EpisodeDocumentController
 
             } else {
                 // Upload
+                AclGuard::requireSection('patients','docs',['write','addonly']);
                 $docType = $_POST['doc_type'] ?? 'GENERAL';
                 if (!array_key_exists($docType, EpisodeDocumentRepository::TYPES)) {
                     $docType = 'GENERAL';

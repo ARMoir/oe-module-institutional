@@ -25,6 +25,7 @@ if (!$manifest->featureEnabled('episode_documents')) {
     die(xlt('Episode Documents is disabled by manifest'));
 }
 
+\OpenEMR\Modules\Institutional\Core\Service\AclGuard::requireSection('patients','docs');
 $facilityId = (int)$_oei_facilityId;
 $episodeId  = (int)($_GET['episode_id'] ?? 0);
 if ($episodeId > 0) { \OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::requireEpisode($facilityId, $episodeId); }

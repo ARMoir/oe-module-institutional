@@ -493,6 +493,67 @@ def verify_facility_context(page, facility, first_episode):
         page.goto(MODULE+f"/locations.php?facility_id={facility}",wait_until="domcontentloaded")
 
 
+def verify_role_permissions(browser, facility):
+    """Use actual native ACL groups and independent authenticated sessions."""
+    other=int(sql("SELECT id FROM facility WHERE facility_code='CI-SECOND';"))
+    episode,eid=map(int,sql(f"SELECT id,eid FROM oei_episode WHERE facility_id={other} AND pid=910003 AND status='ACTIVE';").split("\t"))
+    sql(f"UPDATE form_encounter SET sensitivity='high' WHERE pid=910003 AND encounter={eid};"
+        "UPDATE globals SET gl_value='1' WHERE gl_name='restrict_user_facility' AND gl_index=0;")
+    try:
+        for index,(group,role,provider) in enumerate((("doc","physician",1),("clin","nurse",0),("front","registration",0))):
+            username=f"ci_{role}"
+            # Only the disposable CI database is used. The existing ephemeral
+            # test password hash is copied into each independent native login.
+            uid=920001+index
+            aro=920001+index
+            sql(f"INSERT INTO users (id,username,password,authorized,active,lname,fname,facility_id,calendar,cal_ui) "
+                f"VALUES ({uid},'{username}','NoLongerUsed',{provider},1,'Synthetic','{role}',{other},1,3);"
+                f"INSERT INTO users_secure (id,username,password,last_update_password) "
+                f"SELECT {uid},'{username}',password,NOW() FROM users_secure WHERE username='admin';"
+                f"INSERT INTO `groups` (id,name,user) SELECT {uid},name,'{username}' FROM `groups` WHERE user='admin' LIMIT 1;"
+                f"INSERT INTO gacl_aro (id,section_value,value,order_value,name,hidden) "
+                f"VALUES ({aro},'users','{username}',10,'CI {role}',0);"
+                f"INSERT INTO gacl_groups_aro_map (group_id,aro_id) SELECT id,{aro} FROM gacl_aro_groups WHERE value='{group}';"
+                f"INSERT INTO users_facility (tablename,table_id,facility_id) VALUES ('users',{uid},{other});")
+            check(sql(f"SELECT COUNT(*) FROM gacl_groups_aro_map WHERE aro_id={aro};")=="1",f"{role} has one native ACL group")
+            context=browser.new_context(ignore_https_errors=True)
+            try:
+                role_page=context.new_page()
+                role_page.goto(BASE+"/interface/login/login.php?site=default",wait_until="domcontentloaded")
+                role_page.locator('[name="authUser"]').fill(username)
+                role_page.locator('[name="clearPass"]').fill(os.environ["OPENEMR_TEST_PASSWORD"])
+                role_page.locator("#login-button").click()
+                role_page.locator("#mainMenu").wait_for(state="attached",timeout=60000)
+                for path in ("ed_board.php","locations.php","hl7_log.php"):
+                    check(role_page.request.get(MODULE+f"/{path}?facility_id={facility}").status==403,
+                          f"{role} cannot open another facility")
+                for path in ("hl7_log.php","hl7_oru_log.php","hl7_mdm_log.php"):
+                    check(role_page.request.get(MODULE+f"/{path}?facility_id={other}").status==403,
+                          f"{role} cannot open administrative HL7 logs")
+                board=MODULE+f"/ed_board.php?facility_id={other}"
+                role_page.goto(board,wait_until="domcontentloaded")
+                patient_row=role_page.locator(f'tr:has(input[name="episode_id"][value="{episode}"])')
+                expect(patient_row).to_have_count(1 if role=="physician" else 0)
+                documents=MODULE+f"/episode_documents.php?facility_id={other}&episode_id={episode}"
+                expected=200 if role=="physician" else 404
+                check(role_page.request.get(documents).status==expected,
+                      f"{role} native ACL controls sensitive episode access")
+                if role=="nurse":
+                    sql(f"UPDATE form_encounter SET sensitivity='normal' WHERE pid=910003 AND encounter={eid};")
+                    try:
+                        role_page.goto(board,wait_until="domcontentloaded")
+                        expect(patient_row).to_have_count(1)
+                        check(role_page.request.get(documents).status==200,"Clinician can open permitted normal encounter")
+                    finally:
+                        sql(f"UPDATE form_encounter SET sensitivity='high' WHERE pid=910003 AND encounter={eid};")
+            finally:
+                context.close()
+    finally:
+        sql(f"UPDATE form_encounter SET sensitivity='' WHERE pid=910003 AND encounter={eid};"
+            "UPDATE globals SET gl_value='0' WHERE gl_name='restrict_user_facility' AND gl_index=0;")
+    print("PASS: actual physician, clinician and front-office ACL sessions",flush=True)
+
+
 def main():
     if os.environ.get("INSTITUTIONAL_ACCEPTANCE") != "1" or os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Run only in the disposable GitHub Actions environment")
@@ -875,6 +936,7 @@ def main():
             verify_icd10_import(page, facility)
             verify_laboratory_catalog(page, facility)
             verify_facility_context(page, facility, int(first[0]))
+            verify_role_permissions(browser, facility)
         except Exception:
             page.screenshot(path="acceptance-failure.png", full_page=True)
             raise
