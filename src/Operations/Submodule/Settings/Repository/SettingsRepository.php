@@ -68,6 +68,29 @@ final class SettingsRepository
             'hl7_receiving_facility'      => '',
             'hl7_processing_id'           => 'T',
 
+            // Independent outbound laboratory interface
+            'hl7_oru_enabled'             => '0',
+            'hl7_oru_transport'           => 'MLLP',
+            'hl7_oru_mllp_host'           => '127.0.0.1',
+            'hl7_oru_mllp_port'           => '2576',
+            'hl7_oru_ack_validate_control_id' => '1',
+            'hl7_oru_ack_accepted_codes'  => 'AA',
+            'hl7_oru_mllp_connect_timeout' => '5',
+            'hl7_oru_mllp_ack_timeout'    => '30',
+            'hl7_oru_max_attempts'        => '5',
+            'hl7_oru_retry_interval_seconds' => '60',
+            'hl7_oru_http_url'            => '',
+            'hl7_oru_http_bearer'         => '',
+            'hl7_oru_sending_app'         => 'OE-INSTITUTIONAL',
+            'hl7_oru_sending_facility'    => '',
+            'hl7_oru_receiving_app'       => '',
+            'hl7_oru_receiving_facility'  => '',
+            'hl7_oru_processing_id'       => 'T',
+            'hl7_oru_preliminary'         => '0',
+            'hl7_oru_final'               => '1',
+            'hl7_oru_corrected'           => '1',
+            'hl7_oru_start_date'          => '',
+
             // Triage standard (requires mts_triage feature flag)
             // Values: ESI | MTS | CTAS
             'triage_standard'             => 'ESI',

@@ -61,6 +61,8 @@ jobs:
         run: php -d error_reporting=E_ALL tests/pending_adt.php
       - name: Validate ADT identifier authority and native encounter mapping
         run: php -d error_reporting=E_ALL tests/adt_identifiers.php
+      - name: Validate ORU status and identifier mapping
+        run: php -d error_reporting=E_ALL tests/oru_message.php
       - name: Validate native diagnosis terminology readiness
         run: php -d error_reporting=E_ALL tests/diagnosis_terminology_readiness.php
       - name: Validate native laboratory readiness

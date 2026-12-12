@@ -119,6 +119,15 @@ final class AdtMessageBuilder
         return $this->build($eventCode, $episode, $patient, $location);
     }
 
+    /** Shared patient and visit identity for observation messages. */
+    public function patientVisitSegments(array $episode, array $patient, ?array $location = null): array
+    {
+        return [
+            $this->pid((string)($episode['pid'] ?? ''), $patient, (string)($episode['id'] ?? '')),
+            $this->pv1('A08', $episode, $location),
+        ];
+    }
+
     private function build(string $eventCode, array $episode, array $patient, ?array $location): string
     {
         $now        = date('YmdHis');

@@ -164,6 +164,21 @@ if ($manifest->featureEnabled('al_fall_risk')) {
         'al_fall_risk feature is enabled in manifest.');
 }
 
+// ORU is independent of ADT.
+if (($settings['hl7_oru_enabled'] ?? '0') === '1') {
+    $oruStart = trim((string)($settings['hl7_oru_start_date'] ?? ''));
+    $oruTransport = $settings['hl7_oru_transport'] ?? 'MLLP';
+    $oruConfigured = $oruStart !== '' && ($oruTransport === 'MLLP'
+        ? !empty($settings['hl7_oru_mllp_host']) && !empty($settings['hl7_oru_mllp_port'])
+        : $oruTransport === 'HTTP' && filter_var($settings['hl7_oru_http_url'] ?? '', FILTER_VALIDATE_URL));
+    $oruTable = ob_count("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='oei_hl7_oru_outbound_log'");
+    obc('Configuration', xl('HL7 ORU outbound'), $oruConfigured && $oruTable === 1 ? 'PASS' : 'WARN',
+        $oruConfigured && $oruTable === 1 ? xl('ORU export start date and independent routing configured.') : xl('ORU requires the queue schema, start date and endpoint.'),
+        $oruConfigured && $oruTable === 1 ? '' : xl('Review ORU Settings and apply the ORU schema migration.'));
+} else {
+    obc('Configuration', xl('HL7 ORU outbound'), 'PASS', xl('Disabled by default; no laboratory reports are exported.'));
+}
+
 // HL7
 $hl7Enabled = ($settings['hl7_enabled'] ?? '0') === '1';
 if (!$hl7Enabled) {

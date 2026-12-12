@@ -162,6 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
     ], $userId);
 
     foreach ($keys as $k) {
+        if (str_starts_with($k, 'hl7_oru_')) { continue; } // saved in separate ORU settings
         if (str_starts_with($k, 'hl7_') && (!$manifest->featureEnabled('hl7_adt') ||
             ($transport === 'MLLP' && in_array($k,['hl7_http_url','hl7_http_bearer'],true)) ||
             ($transport === 'HTTP' && in_array($k,['hl7_mllp_host','hl7_mllp_port'],true)))) {
@@ -257,7 +258,9 @@ if (ob_get_level() > 0) {
             <div class="d-flex gap-2">
                 <?php if ($manifest->featureEnabled('hl7_adt')) : ?>
                     <a class="btn btn-sm btn-outline-secondary"
-                        href="hl7_log.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('HL7 Log') ?></a>
+                        href="hl7_log.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('ADT Log') ?></a>
+                    <a class="btn btn-sm btn-outline-secondary" href="hl7_oru_settings.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('ORU Settings') ?></a>
+                    <a class="btn btn-sm btn-outline-secondary" href="hl7_oru_log.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('ORU Log') ?></a>
                 <?php endif; ?>
                 <a class="btn btn-sm btn-outline-secondary"
                     href="facility_directory.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('Facility Directory') ?></a>
