@@ -94,7 +94,23 @@ def verify_icd10_import(page, facility):
             COMPOSE + ["exec", "-T", "openemr", "find", staged_dir, "-maxdepth", "1", "-name", "*.zip"],
             text=True,
         ).strip()
-        check(not staged, "Disposable ICD-10 staging directory has no other ZIPs")
+        # Release images can ship with annual CMS archives already staged.
+        # Move those archives aside inside this disposable CI container so the
+        # native importer sees exactly the deterministic fixture. Do not
+        # delete or alter the bundled files.
+        if staged:
+            backup = subprocess.check_output(
+                COMPOSE + ["exec", "-T", "openemr", "mktemp", "-d", "/tmp/oei-icd10-staging.XXXXXX"],
+                text=True,
+            ).strip()
+            for existing in staged.splitlines():
+                subprocess.run(COMPOSE + ["exec", "-T", "openemr", "mv", existing, backup + "/"], check=True)
+            print("INFO: Isolated bundled ICD-10 archives: " + ", ".join(staged.splitlines()), flush=True)
+        remaining = subprocess.check_output(
+            COMPOSE + ["exec", "-T", "openemr", "find", staged_dir, "-maxdepth", "1", "-name", "*.zip"],
+            text=True,
+        ).strip()
+        check(not remaining, "Disposable ICD-10 staging directory isolated from bundled ZIPs")
         subprocess.run(COMPOSE + ["cp", str(archive), f"openemr:{staged_dir}/{archive.name}"], check=True)
         subprocess.run(COMPOSE + ["exec", "-T", "openemr", "chmod", "644", f"{staged_dir}/{archive.name}"], check=True)
 
