@@ -18,7 +18,7 @@ services:
       MYSQL_USER: openemr
       MYSQL_PASS: ci-only-database
       OE_USER: admin
-      OE_PASS: Institutional-CI-2026!
+      OE_PASS: ${OPENEMR_TEST_PASSWORD:?set disposable test password}
     depends_on:
       mysql:
         condition: service_healthy
