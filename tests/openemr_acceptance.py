@@ -262,6 +262,47 @@ def main():
                   "A01\tSENT", "Observation start emits A01")
             check(sql(f"SELECT type FROM oei_episode WHERE id={int(second[0])};") == "OBS",
                   "Observation conversion preserves existing episode")
+
+            # Opt in to pending events and drive existing planning screens.
+            sql(f"""INSERT INTO oei_settings (facility_id,setting_key,setting_value,updated_datetime)
+                    VALUES ({facility},'hl7_event_codes','A01,A02,A03,A04,A08,A14,A15,A16,A25,A26,A27',NOW())
+                    ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value);""")
+            plan_url = MODULE + f"/disposition.php?facility_id={facility}&episode_id={second[0]}"
+            transfer_url = MODULE + f"/transfers.php?facility_id={facility}&episode_id={second[0]}"
+            def pending_events():
+                return sql(f"SELECT event_type FROM oei_hl7_outbound_log WHERE episode_id={int(second[0])} AND event_type IN ('A14','A15','A16','A25','A26','A27') ORDER BY id;").splitlines()
+
+            def disposition(code):
+                page.goto(plan_url, wait_until="domcontentloaded")
+                form = page.locator("form").filter(has=page.locator('select[name="disposition_code"]'))
+                form.locator('[name="disposition_code"]').select_option(code)
+                with page.expect_navigation(wait_until="domcontentloaded"):
+                    form.locator('button[type="submit"],button:not([type])').click()
+
+            disposition("ADMIT")
+            check(pending_events() == ["A14"], "Admission plan queues A14")
+            disposition("ADMIT")
+            check(pending_events() == ["A14"], "Repeated plan save does not duplicate event")
+            disposition("DISCHARGE")
+            check(pending_events() == ["A14","A27","A16"], "Replacement plan cancels pending admit and queues pending discharge")
+            disposition("ADMIT")
+            check(pending_events() == ["A14","A27","A16","A25","A14"], "Replacement plan cancels pending discharge")
+
+            def transfer(status):
+                page.goto(transfer_url, wait_until="domcontentloaded")
+                form = page.locator("form").filter(has=page.locator('select[name="transfer_type"]'))
+                form.locator('[name="transfer_type"]').select_option("TRANSFER")
+                form.locator('[name="receiving_name"]').fill("CI Receiving Facility")
+                form.locator('[name="status"]').select_option(status)
+                with page.expect_navigation(wait_until="domcontentloaded"):
+                    form.locator('button[type="submit"],button:not([type])').click()
+
+            transfer("PENDING")
+            transfer("CANCELLED")
+            check(pending_events() == ["A14","A27","A16","A25","A14","A15","A26"], "Transfer request and cancellation queue A15/A26")
+            drain()
+            check(sql(f"SELECT COUNT(*) FROM oei_hl7_outbound_log WHERE episode_id={int(second[0])} AND event_type IN ('A14','A15','A16','A25','A26','A27') AND status='SENT';") ==
+                  "7", "All pending events delivered by native worker")
         except Exception:
             page.screenshot(path="acceptance-failure.png", full_page=True)
             raise

@@ -303,8 +303,8 @@ final class AdtMessageBuilder
             $attending,      // PV1.17 admitting doctor
             '',              // PV1.18 patient type
             $visitNumber,    // PV1.19 visit number
-            '',              // PV1.20-35 financial class etc (blank)
-            '', '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
+            '',              // PV1.20 financial class (PV1.21-35 below)
+            '', '', '', '', '', '', '', '', '', '', '', '', '', '', '',
             $dischDispo,     // PV1.36 discharge disposition
             '',              // PV1.37 discharged to location
             '',              // PV1.38 diet type
