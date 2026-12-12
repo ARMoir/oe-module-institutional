@@ -58,9 +58,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $csrf = CsrfUtils::collectCsrfToken(session:SessionWrapperFactory::getInstance()->getActiveSession());
 $rows = $repo->listActive($facilityId);
-$internalFacilities = $facilityProfiles->listOpenEmrFacilities(true);
+$internalFacilities = $facilityProfiles->listAccessibleFacilities($_oei_userId);
 $institutionalFacilities = [];
 foreach ($facilityProfiles->listInstitutionalFacilities() as $__facility) {
+    if (!$facilityProfiles->canUseFacility((int)$__facility['id'],$_oei_userId)) { continue; }
     $institutionalFacilities[(int)$__facility['id']] = $__facility;
 }
 $href = institutional_bootstrap5_href($manifest);

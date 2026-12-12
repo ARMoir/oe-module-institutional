@@ -62,6 +62,13 @@ final class FacilityProfileService
         return $rows;
     }
 
+    /** Active facility choices for a logged-in user; not a patient-record ACL. */
+    public function listAccessibleFacilities(int $userId): array
+    {
+        return array_values(array_filter($this->listOpenEmrFacilities(true),
+            fn(array $row): bool => $this->canUseFacility((int)$row['id'],$userId)));
+    }
+
     /** @return array<string,mixed>|null */
     public function getOpenEmrFacility(int $facilityId): ?array
     {

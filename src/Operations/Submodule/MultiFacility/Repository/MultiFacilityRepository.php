@@ -68,7 +68,7 @@ final class MultiFacilityRepository
      *
      * @return array<int,array<string,mixed>>
      */
-    public function fetchAll(): array
+    public function fetchAll(?array $allowedFacilityIds = null): array
     {
         if (!function_exists('sqlStatement')) {
             return [];
@@ -82,6 +82,7 @@ final class MultiFacilityRepository
         $results = [];
         foreach ($facilities as $fac) {
             $fid  = (int)$fac['id'];
+            if ($allowedFacilityIds !== null && !in_array($fid,$allowedFacilityIds,true)) { continue; }
             $name = (string)$fac['name'];
 
             $results[] = array_merge(

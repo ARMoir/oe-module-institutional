@@ -427,6 +427,36 @@ def verify_facility_context(page, facility, first_episode):
     expect(page.get_by_text("CI Second Room",exact=True)).to_have_count(0)
     print("PASS: Switch back to first facility without mixing context or interface data",flush=True)
 
+    # Exercise native schedule-facility restrictions on the authenticated test
+    # account; retain its admin ACL so this isolates the facility restriction.
+    uid=int(sql("SELECT id FROM users WHERE username='admin';"))
+    old_facility=sql(f"SELECT facility_id FROM users WHERE id={uid};")
+    sql(f"UPDATE users SET facility_id={facility} WHERE id={uid};"
+        f"DELETE FROM users_facility WHERE tablename='users' AND table_id={uid};"
+        f"INSERT INTO users_facility (tablename,table_id,facility_id) VALUES ('users',{uid},{facility});"
+        "INSERT INTO globals (gl_name,gl_index,gl_value) VALUES ('restrict_user_facility',0,'1') "
+        "ON DUPLICATE KEY UPDATE gl_value='1';")
+    try:
+        check(page.request.get(MODULE+f"/locations.php?facility_id={other}").status==403,
+              "Native restricted account cannot open another facility")
+        for path in ("settings.php","hl7_log.php","hl7_oru_log.php","hl7_mdm_log.php","ed_board.php","ip/board.php","al/board.php","hbc/board.php"):
+            check(page.request.get(MODULE+f"/{path}?facility_id={other}").status==403,
+                  f"Facility restriction applies before {path} dispatch")
+        page.goto(MODULE+f"/multi_facility.php?facility_id={facility}",wait_until="domcontentloaded")
+        expect(page.get_by_text("CI Second Institution",exact=True)).to_have_count(0)
+        expect(page.get_by_text("CI Institution",exact=True).first).to_be_visible()
+        page.goto(MODULE+f"/facility_directory.php?facility_id={facility}",wait_until="domcontentloaded")
+        expect(page.get_by_text("CI Second Institution",exact=True)).to_have_count(0)
+        print("PASS: Restricted account sees only allowed facility aggregates and directory entries",flush=True)
+        sql(f"INSERT INTO users_facility (tablename,table_id,facility_id) VALUES ('users',{uid},{other});")
+        check(page.request.get(MODULE+f"/locations.php?facility_id={other}").status==200,
+              "Explicit native schedule assignment grants second facility access")
+    finally:
+        sql(f"DELETE FROM users_facility WHERE tablename='users' AND table_id={uid};"
+            f"UPDATE users SET facility_id={int(old_facility or 0)} WHERE id={uid};"
+            "UPDATE globals SET gl_value='0' WHERE gl_name='restrict_user_facility' AND gl_index=0;")
+        page.goto(MODULE+f"/locations.php?facility_id={facility}",wait_until="domcontentloaded")
+
 
 def main():
     if os.environ.get("INSTITUTIONAL_ACCEPTANCE") != "1" or os.environ.get("GITHUB_ACTIONS") != "true":

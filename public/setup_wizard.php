@@ -160,7 +160,7 @@ $currentContexts = $facilityProfiles->getEnabledContexts($facilityId);
                 <div class="col-12 col-lg-8">
                     <label class="form-label" for="facility_picker"><?= xlt('OpenEMR Facility') ?></label>
                     <select class="form-select" id="facility_picker" onchange="window.location='setup_wizard.php?facility_id='+this.value;">
-                        <?php foreach ($facilityProfiles->listOpenEmrFacilities(true) as $f): ?>
+                        <?php foreach ($facilityProfiles->listAccessibleFacilities($_oei_userId) as $f): ?>
                             <option value="<?= (int)$f['id'] ?>" <?= (int)$f['id'] === $facilityId ? 'selected' : '' ?>>
                                 <?= htmlspecialchars((string)($f['name'] ?? ('Facility ' . $f['id']))) ?><?= !empty($f['facility_code']) ? ' [' . htmlspecialchars((string)$f['facility_code']) . ']' : '' ?>
                             </option>

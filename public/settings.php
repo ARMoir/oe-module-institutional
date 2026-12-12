@@ -195,7 +195,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
 
 $settings = $repo->all($facilityId);
 $profile = $facilityProfiles->getProfile($facilityId);
-$oeFacilityList = $facilityProfiles->listOpenEmrFacilities(true);
+$oeFacilityList = $facilityProfiles->listAccessibleFacilities($_oei_userId);
 $selectedFacility = $facilityProfiles->getOpenEmrFacility($facilityId);
 $facilityName = $facilityProfiles->getDisplayName($facilityId);
 $enabledContextsForSettings = $facilityProfiles->getEnabledContexts($facilityId);

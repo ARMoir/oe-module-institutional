@@ -53,7 +53,7 @@ $facilityManifest = new FacilityManifestService(null, $moduleRoot);
 $userId        = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : 0;
 $facilityId = (int)$_oei_facilityId;
 $facilityName  = $facilityProfiles->getDisplayName($facilityId);
-$oeFacilityList = $facilityProfiles->listOpenEmrFacilities(true);
+$oeFacilityList = $facilityProfiles->listAccessibleFacilities($_oei_userId);
 $href          = institutional_bootstrap5_href($manifest);
 $__bgClass     = ($_oei_theme ?? 'light') === 'dark' ? 'bg-dark' : 'bg-light';
 

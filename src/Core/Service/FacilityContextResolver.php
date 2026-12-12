@@ -48,37 +48,9 @@ final class FacilityContextResolver
 
     public function resolveFacilityId(?int $requestedFacilityId, int $userId = 0): int
     {
-        $requested = (int)($requestedFacilityId ?? 0);
-        if ($requested > 0 && $this->isKnownFacility($requested)) {
-            return $requested;
-        }
-
-        $sessionFacilityId = (int)($this->sessionFacilityId() ?? 0);
-        if ($sessionFacilityId > 0 && $this->isKnownFacility($sessionFacilityId)) {
-            return $sessionFacilityId;
-        }
-
-        $userFacilityId = (int)($this->getUserDefaultFacilityId($userId) ?? 0);
-        if ($userFacilityId > 0 && $this->isInstitutionalFacility($userFacilityId)) {
-            return $userFacilityId;
-        }
-
-        $configuredFacilityId = (int)($this->firstConfiguredFacilityId() ?? 0);
-        if ($configuredFacilityId > 0 && $this->isKnownFacility($configuredFacilityId)) {
-            return $configuredFacilityId;
-        }
-
-        $globalDefaultId = (int)($this->globalDefaultFacilityId() ?? 0);
-        if ($globalDefaultId > 0 && $this->isKnownFacility($globalDefaultId)) {
-            return $globalDefaultId;
-        }
-
-        $openEmrFacilityId = (int)($this->firstOpenEmrFacilityId() ?? 0);
-        if ($openEmrFacilityId > 0) {
-            return $openEmrFacilityId;
-        }
-
-        return 1;
+        $userId = $userId > 0 ? $userId : (int)\OpenEMR\Common\Session\SessionWrapperFactory::getInstance()
+            ->getActiveSession()->get('authUserID',0);
+        return (new FacilityProfileService($this->settingsRepo,null,$userId))->resolveFacilityId((int)$requestedFacilityId,$userId);
     }
 
     public function persistActiveFacilityId(int $facilityId): void
