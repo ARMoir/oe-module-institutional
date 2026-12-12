@@ -214,19 +214,20 @@ def verify_laboratory_catalog(page, facility):
 def verify_oru_export(page, facility, pid, encounter, episode):
     """Synthetic native procedure rows; exercise actual settings and native worker."""
     table = "oei_hl7_oru_outbound_log"
-    url = MODULE + f"/hl7_oru_settings.php?facility_id={facility}"
+    url = MODULE + f"/settings.php?facility_id={facility}#hl7-oru-settings"
     page.goto(url, wait_until="domcontentloaded")
-    expect(page.locator('[name="enabled"]')).not_to_be_checked()
-    expect(page.locator('[name="preliminary"]')).not_to_be_checked()
-    expect(page.locator('[name="final"]')).to_be_checked()
-    expect(page.locator('[name="corrected"]')).to_be_checked()
-    page.locator('[name="mllp_host"]').fill("hl7-receiver")
-    page.locator('[name="mllp_port"]').fill("2575")
-    page.locator('[name="start_date"]').fill("2000-01-01")
-    page.locator('[name="enabled"]').check()
+    expect(page.locator('#oei-settings-form')).to_be_visible()
+    expect(page.locator('[name="hl7_oru_enabled"]')).not_to_be_checked()
+    expect(page.locator('[name="hl7_oru_preliminary"]')).not_to_be_checked()
+    expect(page.locator('[name="hl7_oru_final"]')).to_be_checked()
+    expect(page.locator('[name="hl7_oru_corrected"]')).to_be_checked()
+    page.locator('[name="hl7_oru_mllp_host"]').fill("hl7-receiver")
+    page.locator('[name="hl7_oru_mllp_port"]').fill("2575")
+    page.locator('[name="hl7_oru_start_date"]').fill("2000-01-01")
+    page.locator('[name="hl7_oru_enabled"]').check()
     with page.expect_navigation(wait_until="domcontentloaded"):
-        page.get_by_role("button", name="Save ORU Settings").click()
-    expect(page.locator('[name="enabled"]')).to_be_checked()
+        page.get_by_role("button", name="Save Settings").click()
+    expect(page.locator('[name="hl7_oru_enabled"]')).to_be_checked()
     check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_enabled';") == "0",
           "ORU settings save independently while ADT is disabled")
     check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_oru_enabled';") == "1",
@@ -273,9 +274,9 @@ def verify_oru_export(page, facility, pid, encounter, episode):
     run()
     check(count()==0, "Preliminary result skipped by default")
     page.goto(url, wait_until="domcontentloaded")
-    page.locator('[name="preliminary"]').check()
+    page.locator('[name="hl7_oru_preliminary"]').check()
     with page.expect_navigation(wait_until="domcontentloaded"):
-        page.get_by_role("button", name="Save ORU Settings").click()
+        page.get_by_role("button", name="Save Settings").click()
     run()
     verify_revision(1,"P")
     run()
@@ -302,20 +303,21 @@ def verify_oru_export(page, facility, pid, encounter, episode):
 def verify_mdm_export(page, facility, pid, encounter, episode):
     """Synthetic clinical note rows; use real MDM settings and MLLP worker."""
     table = "oei_hl7_mdm_outbound_log"
-    url = MODULE + f"/hl7_mdm_settings.php?facility_id={facility}"
+    url = MODULE + f"/settings.php?facility_id={facility}#hl7-mdm-settings"
     page.goto(url, wait_until="domcontentloaded")
-    expect(page.locator('[name="enabled"]')).not_to_be_checked()
-    expect(page.locator('[name="format"]')).to_have_value("TX")
-    expect(page.locator('[name="availability"]')).to_have_value("AV")
-    expect(page.locator('[name="note_types"]')).to_have_value("")
-    page.locator('[name="mllp_host"]').fill("hl7-receiver")
-    page.locator('[name="mllp_port"]').fill("2575")
-    page.locator('[name="start_date"]').fill("2000-01-01")
-    page.locator('[name="note_types"]').fill("progress_note")
-    page.locator('[name="enabled"]').check()
-    page.locator('[name="availability"]').select_option("UN")
+    expect(page.locator('#oei-settings-form')).to_be_visible()
+    expect(page.locator('[name="hl7_mdm_enabled"]')).not_to_be_checked()
+    expect(page.locator('[name="hl7_mdm_format"]')).to_have_value("TX")
+    expect(page.locator('[name="hl7_mdm_availability"]')).to_have_value("AV")
+    expect(page.locator('[name="hl7_mdm_note_types"]')).to_have_value("")
+    page.locator('[name="hl7_mdm_mllp_host"]').fill("hl7-receiver")
+    page.locator('[name="hl7_mdm_mllp_port"]').fill("2575")
+    page.locator('[name="hl7_mdm_start_date"]').fill("2000-01-01")
+    page.locator('[name="hl7_mdm_note_types"]').fill("progress_note")
+    page.locator('[name="hl7_mdm_enabled"]').check()
+    page.locator('[name="hl7_mdm_availability"]').select_option("UN")
     with page.expect_navigation(wait_until="domcontentloaded"):
-        page.get_by_role("button", name="Save MDM Settings").click()
+        page.get_by_role("button", name="Save Settings").click()
     check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_mdm_enabled';")=="1",
           "MDM enabled through native settings POST")
     check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_enabled';")=="0",
@@ -703,6 +705,11 @@ def main():
         browser = pw.chromium.launch()
         context = browser.new_context(ignore_https_errors=True)
         page = context.new_page()
+        # Keep lifecycle tests deterministic, except for the explicit automatic
+        # browser-driven delivery check below.
+        native_poll = re.compile(r"/api/background_service/\$run(?:\?|$)")
+        block_poll = lambda route: route.abort()
+        page.route(native_poll, block_poll)
         try:
             page.goto(BASE + "/interface/login/login.php?site=default", wait_until="domcontentloaded")
             page.locator('[name="authUser"]').fill("admin")
@@ -767,6 +774,19 @@ def main():
             check(counts(pids[0]) == (1, 1, 1, 1), "Duplicate Quick Arrival creates no additional records")
             check(sql(f"SELECT status,attempt_count FROM oei_hl7_outbound_log WHERE pid={pids[0]};") ==
                   "PENDING\t0", "Clinical registration queues a message without network delivery")
+            # Real authenticated browser poll -> native runner -> CLI child -> MLLP.
+            # No host timer, force command or explicit API call in this check.
+            page.unroute(native_poll, block_poll)
+            try:
+                with page.expect_response(lambda r: native_poll.search(r.url) is not None and r.status==200, timeout=150000) as poll:
+                    page.reload(wait_until="domcontentloaded")
+                results = poll.value.json()["results"]
+                check(any(r["name"]=="oei_hl7_outbound" and r["status"]=="executed" for r in results),
+                      "Native browser background runner executed ADT worker")
+                check(sql(f"SELECT status FROM oei_hl7_outbound_log WHERE pid={pids[0]};")=="SENT",
+                      "Automatic native background delivery drains pending ADT without external scheduler")
+            finally:
+                page.route(native_poll, block_poll)
             check(events(pids[0]) == ["A04"], "Quick Arrival publishes exactly one A04, including duplicate submission")
             
             # Exercise the board's actual status and disposition forms.

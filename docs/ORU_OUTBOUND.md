@@ -2,11 +2,11 @@
 
 Author: Alex Moir
 
-The institutional module provides an opt-in native ORU^R01 interface. It uses a separate facility-scoped settings page, queue table (oei_hl7_oru_outbound_log), log and native background service (oei_hl7_oru_outbound). ADT transport and identifiers are reused; ORU does not depend on ADT being enabled. Neither OpenEMR core nor the demonstration Python exporter is modified.
+The institutional module provides an opt-in native ORU^R01 interface. It uses a separate facility-scoped settings section, queue table (oei_hl7_oru_outbound_log), log and native background service (oei_hl7_oru_outbound). ADT transport and identifiers are reused; ORU does not depend on ADT being enabled. Neither OpenEMR core nor the demonstration Python exporter is modified.
 
 ## Installation and configuration
 
-Fresh installations use table.sql. Existing installations must apply sql/upgrade-hl7-oru.sql before enabling ORU. Run the native OpenEMR background service scheduler. Open Institutional Settings → ORU Settings. Configure an explicit report export start date, destination, processing ID and result eligibility. Test mode is the default. The start date filters native report dates; previously discovered reports remain tracked. Do not enable historical export unless approved. Assign a shared stable patient/account/visit authority in the existing HL7 settings, even if ADT delivery is disabled.
+Fresh installations use table.sql. Existing installations must apply sql/upgrade-hl7-oru.sql before enabling ORU. Open Institutional Settings and scroll to HL7 v2 ORU Outbound below ADT. The existing OpenEMR background services runner handles delivery; no module-specific scheduler is required during logged-in use. Configure an explicit report export start date, destination, processing ID and result eligibility. Test mode is the default. The start date filters native report dates; previously discovered reports remain tracked. Do not enable historical export unless approved. Assign a shared stable patient/account/visit authority in the existing HL7 settings, even if ADT delivery is disabled.
 
 ## Status policy
 

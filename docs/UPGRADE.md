@@ -47,16 +47,14 @@ For an existing MariaDB installation, back up the database and apply
 queue fields without deleting or re-sending historic rows. Fresh installations
 use `table.sql`. Do not drop tables containing clinical data.
 
-The worker is registered in OpenEMR's background services as
-`oei_hl7_outbound`. Configure a dedicated CLI scheduler (e.g. once per minute)
-under the existing OpenEMR web-server OS account, using the correct site:
+The ADT, ORU and MDM workers are registered in OpenEMR's existing background services.
+OpenEMR 8.6's authenticated main-shell poll runs all due services in isolated CLI subprocesses; standalone module tabs invoke the same native endpoint. No module-specific scheduler or daemon is required during normal logged-in use. The native `OPENEMR__NO_BACKGROUND_TASKS` switch is respected. If the site requires delivery when no user is logged in, use its existing OpenEMR-wide background-service execution mechanism (not a separate module scheduler). For troubleshooting only, an operator can run one named service under the web-server account:
 
 ```sh
 php bin/console background:services run --site=default --name=oei_hl7_outbound --force
 ```
 
-The worker is CLI-only; browser-triggered background services do not perform
-delivery. Verify that the scheduler is running before enabling production HL7.
+The worker remains CLI-only to avoid blocking clinical requests; the native browser poll spawns those CLI processes automatically on OpenEMR 8.6. Verify automatic delivery and the existing site-wide unattended runner if unattended operation is required.
 One native lease serializes worker invocations. The oldest pending message
 per facility is sent first; transport failures retry after 60 seconds, up to
 five total attempts. NACKs and exhausted retries remain terminal and visible

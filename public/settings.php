@@ -26,6 +26,7 @@ use OpenEMR\Modules\Institutional\Core\Service\AclGuard;
 use OpenEMR\Modules\Institutional\Core\Service\FacilityManifestService;
 use OpenEMR\Modules\Institutional\Core\Service\FacilityProfileService;
 use OpenEMR\Modules\Institutional\Operations\Submodule\Settings\Repository\SettingsRepository;
+use OpenEMR\Modules\Institutional\Operations\Submodule\Settings\Service\Hl7InterfaceSettings;
 
 if (!$manifest->featureEnabled('settings')) {
     die(xlt('Settings is disabled by manifest'));
@@ -116,12 +117,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
             exit(xlt('Enter a valid HTTP or HTTPS endpoint URL.'));
         }
     }
-    if ($manifest->featureEnabled('hl7_adt') && isset($_POST['hl7_assigning_authority_oid']) &&
+    if (isset($_POST['hl7_assigning_authority_oid']) &&
         !\OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\AdtSourceIdentity::validOid(trim((string)$_POST['hl7_assigning_authority_oid']))) {
         http_response_code(400);
         exit(xlt('Enter a valid assigning authority OID or leave it blank.'));
     }
-    $values = [];
+    // Validate both independent interface sections before writing any facility settings.
+    try {
+        $stored=$repo->all($facilityId);
+        $interfaceValues=Hl7InterfaceSettings::collect('oru',$_POST,$stored)
+            + Hl7InterfaceSettings::collect('mdm',$_POST,$stored);
+    } catch (\InvalidArgumentException $e) {
+        http_response_code(400);
+        exit(text($e->getMessage()));
+    }
+    $values = $interfaceValues;
     $selectedContexts = [];
     foreach ((array)($_POST['facility_enabled_contexts'] ?? []) as $__ctxKey) {
         $__ctxKey = trim((string)$__ctxKey);
@@ -159,8 +169,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
     ], $userId);
 
     foreach ($keys as $k) {
-        if (str_starts_with($k, 'hl7_oru_') || str_starts_with($k, 'hl7_mdm_')) { continue; } // saved in separate ORU settings
-        if (str_starts_with($k, 'hl7_') && (!$manifest->featureEnabled('hl7_adt') ||
+        if (str_starts_with($k, 'hl7_oru_') || str_starts_with($k, 'hl7_mdm_')) { continue; } // validated above; do not overwrite independent settings
+        if (str_starts_with($k, 'hl7_') && ((!$manifest->featureEnabled('hl7_adt') && !in_array($k,['hl7_assigning_authority','hl7_assigning_authority_oid'],true)) ||
             ($transport === 'MLLP' && in_array($k,['hl7_http_url','hl7_http_bearer'],true)) ||
             ($transport === 'HTTP' && in_array($k,['hl7_mllp_host','hl7_mllp_port'],true)))) {
             continue;
@@ -257,9 +267,7 @@ if (ob_get_level() > 0) {
                     <a class="btn btn-sm btn-outline-secondary"
                         href="hl7_log.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('ADT Log') ?></a>
                 <?php endif; ?>
-                <a class="btn btn-sm btn-outline-secondary" href="hl7_oru_settings.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('ORU Settings') ?></a>
                 <a class="btn btn-sm btn-outline-secondary" href="hl7_oru_log.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('ORU Log') ?></a>
-                <a class="btn btn-sm btn-outline-secondary" href="hl7_mdm_settings.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('MDM Settings') ?></a>
                 <a class="btn btn-sm btn-outline-secondary" href="hl7_mdm_log.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('MDM Log') ?></a>
                 <a class="btn btn-sm btn-outline-secondary"
                     href="facility_directory.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('Facility Directory') ?></a>
@@ -602,6 +610,28 @@ if (ob_get_level() > 0) {
                 </div>
             </div>
 
+            <div class="col-12"><div class="card shadow-sm mb-4">
+                <div class="card-header fw-semibold"><?= xlt('Shared HL7 identifier settings') ?></div>
+                <div class="card-body"><div class="row g-3">
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label"><?= xlt('Identifier Assigning Authority') ?></label>
+                                    <input type="text" name="hl7_assigning_authority" class="form-control font-monospace"
+                                        value="<?= htmlspecialchars((string)($settings['hl7_assigning_authority'] ?? '')) ?>"
+                                        placeholder="<?= xla('Native facility code or name') ?>">
+                                    <div class="form-text"><?= xlt('Use the same stable authority for all facilities sharing a patient and encounter identifier namespace.') ?></div>
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label"><?= xlt('Assigning Authority OID (optional)') ?></label>
+                                    <input type="text" name="hl7_assigning_authority_oid" class="form-control font-monospace"
+                                        value="<?= htmlspecialchars((string)($settings['hl7_assigning_authority_oid'] ?? '')) ?>"
+                                        placeholder="2.16.840...">
+                                    <div class="form-text"><?= xlt('Enter only a verified OID for the identifier namespace.') ?></div>
+                                </div>
+
+
+                </div></div>
+            </div></div>
             <!-- ── HL7 ADT Outbound ───────────────────────────────────────────── -->
             <?php if ($manifest->featureEnabled('hl7_adt')) : ?>
                 <div class="col-12">
@@ -782,22 +812,6 @@ if (ob_get_level() > 0) {
                                 </div>
 
                                 <div class="col-12 col-md-6">
-                                    <label class="form-label"><?= xlt('Identifier Assigning Authority') ?></label>
-                                    <input type="text" name="hl7_assigning_authority" class="form-control font-monospace"
-                                        value="<?= htmlspecialchars((string)($settings['hl7_assigning_authority'] ?? '')) ?>"
-                                        placeholder="<?= xla('Native facility code or name') ?>">
-                                    <div class="form-text"><?= xlt('Use the same stable authority for all facilities sharing a patient and encounter identifier namespace.') ?></div>
-                                </div>
-
-                                <div class="col-12 col-md-6">
-                                    <label class="form-label"><?= xlt('Assigning Authority OID (optional)') ?></label>
-                                    <input type="text" name="hl7_assigning_authority_oid" class="form-control font-monospace"
-                                        value="<?= htmlspecialchars((string)($settings['hl7_assigning_authority_oid'] ?? '')) ?>"
-                                        placeholder="2.16.840...">
-                                    <div class="form-text"><?= xlt('Enter only a verified OID for the identifier namespace.') ?></div>
-                                </div>
-
-                                <div class="col-12 col-md-6">
                                     <label class="form-label"><?= xlt('Receiving Application') ?>
                                         <span class="text-muted fw-normal small">(MSH.5)</span></label>
                                     <input type="text" name="hl7_receiving_app" class="form-control font-monospace"
@@ -818,6 +832,7 @@ if (ob_get_level() > 0) {
                     </div>
                 </div>
             <?php endif; // hl7_adt ?>
+            <?php require __DIR__ . '/../src/Core/Ui/partials/hl7_interface_settings.php'; ?>
 
             <!-- ── Appearance ────────────────────────────────────────────────────── -->
             <div class="col-12">
@@ -1129,6 +1144,17 @@ if (ob_get_level() > 0) {
                 });
             }
         }
+
+        document.querySelectorAll('[data-hl7-family]').forEach(card => {
+            const select = card.querySelector('[data-hl7-transport-select]');
+            const sync = () => card.querySelectorAll('[data-hl7-transport]').forEach(panel => {
+                const active = panel.dataset.hl7Transport === select.value;
+                panel.hidden = !active;
+                panel.querySelectorAll('input, select, textarea').forEach(control => control.disabled = !active);
+            });
+            select.addEventListener('change', sync);
+            sync();
+        });
 
         (function () {
             var sel = document.querySelector('[name="hl7_transport"]');

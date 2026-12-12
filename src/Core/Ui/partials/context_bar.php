@@ -19,7 +19,7 @@
  * every module page. Uses CSS custom properties set by _bootstrap.php:
  *   --oei-ctx-color  (hex, e.g. #e63946)
  *
- * No JS frameworks. One fetch() call on switch; otherwise zero requests.
+ * No JS frameworks. Standalone pages reuse the native background-service poll.
  *
  * Requires in scope (set by _bootstrap.php):
  *   $activeContext  string   — CareContext key
@@ -505,6 +505,31 @@ if (empty($allContexts)) {
             }
         });
     }());
+
+    <?php if (!\OpenEMR\Core\OEEnvBag::getInstance()->getBoolean('OPENEMR__NO_BACKGROUND_TASKS')):
+        $__bgSession=\OpenEMR\Common\Session\SessionWrapperFactory::getInstance()->getActiveSession();
+        $__bgSite=(string)$__bgSession->get('site_id');
+        $__bgUrl=\OpenEMR\Core\OEGlobalsBag::getInstance()->getWebRoot().'/apis/'.rawurlencode($__bgSite).'/api/background_service/$run?skip_timeout_reset=1';
+        $__bgToken=\OpenEMR\Common\Csrf\CsrfUtils::collectCsrfToken($__bgSession,'api');
+    ?>
+    // The native main shell already runs this same endpoint every minute.
+    // Direct module tabs lack that shell; use its authenticated native runner
+    // instead of a module-specific daemon, cron job, or synchronous network I/O.
+    (function () {
+        if (window.self !== window.top) return;
+        const url = <?= js_escape($__bgUrl) ?>;
+        const token = <?= js_escape($__bgToken) ?>;
+        async function tick() {
+            try {
+                const response = await fetch(url, {method:'POST', credentials:'same-origin', headers:{'APICSRFTOKEN':token}});
+                if (response.status === 401 || response.status === 403) return;
+                if (!response.ok) console.warn('Native background services request failed:', response.status);
+            } catch (_) { console.warn('Native background services request failed'); }
+            window.setTimeout(tick,60000);
+        }
+        window.setTimeout(tick,10000);
+    }());
+    <?php endif; ?>
 
     function oeiToggleTheme() {
         var html = document.documentElement;
