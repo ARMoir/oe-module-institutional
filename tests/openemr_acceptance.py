@@ -303,6 +303,56 @@ def main():
             drain()
             check(sql(f"SELECT COUNT(*) FROM oei_hl7_outbound_log WHERE episode_id={int(second[0])} AND event_type IN ('A14','A15','A16','A25','A26','A27') AND status='SENT';") ==
                   "7", "All pending events delivered by native worker")
+
+            # OE-06: a stale inactive HTTP endpoint must not prevent MLLP
+            # settings from submitting. Test with actual installed form.
+            sql(f"""INSERT INTO oei_settings (facility_id,setting_key,setting_value,updated_datetime)
+                    VALUES ({facility},'hl7_http_url','mirth.example.com/hl7',NOW())
+                    ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value);""")
+            settings_url = MODULE + f"/settings.php?facility_id={facility}"
+            page.goto(settings_url, wait_until="domcontentloaded")
+            form = page.locator("#oei-settings-form")
+            expect(form).to_have_count(1)
+            expect(form.locator('[name="hl7_transport"]')).to_have_value("MLLP")
+            expect(form.locator('[name="hl7_http_url"]')).to_be_disabled()
+            # Re-enable just the hidden control to reproduce the original
+            # HTML constraint-validation failure without changing the server.
+            form.locator('[name="hl7_http_url"]').evaluate("(el) => el.disabled = false")
+            check(form.evaluate("(el) => !el.checkValidity() && el.querySelector('[name=hl7_http_url]').validity.typeMismatch"),
+                  "Reproduced original hidden HTTP URL validation blocker")
+            form.locator('[name="hl7_http_url"]').evaluate("(el) => el.disabled = true")
+            form.locator('[name="hl7_mllp_port"]').fill("2576")
+            form.locator('[name="hl7_ack_timeout"]').fill("47")
+            form.locator('[name="hl7_ack_accepted_codes"]').select_option("AA,CA")
+            form.locator('[name="hl7_enabled"]').uncheck()
+            invalid = form.evaluate("(el) => Array.from(el.elements).filter(x => x.willValidate && !x.validity.valid).map(x => x.name)")
+            check(not invalid, "MLLP settings form has no invalid controls: " + str(invalid))
+            with page.expect_request(lambda r: r.method == "POST" and "/settings.php" in r.url):
+                with page.expect_navigation(wait_until="domcontentloaded"):
+                    form.get_by_role("button", name="Save Settings").click()
+            check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_mllp_port';") == "2576",
+                  "HL7 settings save through real POST")
+            check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_http_url';") == "mirth.example.com/hl7",
+                  "Inactive HTTP setting preserved")
+            check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_enabled';") == "0",
+                  "Unchecked HL7 enabled flag saved")
+            page.goto(settings_url, wait_until="domcontentloaded")
+            expect(page.locator('[name="hl7_mllp_port"]')).to_have_value("2576")
+            expect(page.locator('[name="hl7_ack_timeout"]')).to_have_value("47")
+            expect(page.locator('[name="hl7_enabled"]')).not_to_be_checked()
+            page.locator('[name="hl7_transport"]').select_option("HTTP")
+            expect(page.locator('[name="hl7_mllp_port"]')).to_be_disabled()
+            expect(page.locator('[name="hl7_http_url"]')).to_be_enabled()
+            check(page.locator('[name="hl7_http_url"]').evaluate("(el) => el.validity.typeMismatch"),
+                  "Active HTTP field still validates")
+            page.locator('[name="hl7_http_url"]').fill("https://example.invalid/hl7")
+            with page.expect_request(lambda r: r.method == "POST" and "/settings.php" in r.url):
+                with page.expect_navigation(wait_until="domcontentloaded"):
+                    page.get_by_role("button", name="Save Settings").click()
+            check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_http_url';") == "https://example.invalid/hl7",
+                  "HTTP endpoint saves when selected")
+            check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_mllp_port';") == "2576",
+                  "Inactive MLLP configuration preserved")
         except Exception:
             page.screenshot(path="acceptance-failure.png", full_page=True)
             raise

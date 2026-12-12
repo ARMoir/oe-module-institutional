@@ -36,7 +36,7 @@ AclGuard::requireAdmin();
 $repo = new SettingsRepository();
 $facilityProfiles = new FacilityProfileService($repo);
 $facilityManifest = new FacilityManifestService($repo, dirname(__DIR__));
-$userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : 0;
+$userId = (int)$_oei_userId;
 $facilityId = $facilityProfiles->resolveFacilityId(
     isset($_GET['facility_id']) ? (int)$_GET['facility_id'] : (isset($_POST['facility_id']) ? (int)$_POST['facility_id'] : 0),
     $userId
@@ -63,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['ajax_action'] ?? '') === '
         oei_json_response(['ok' => false, 'error' => 'CSRF validation failed'], 400);
     }
 
-    $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
+    $userId = (int)$_oei_userId ?: null;
 
     $std = strtoupper(trim((string)($_POST['standard'] ?? '')));
     $level = (int)($_POST['level'] ?? 0);
@@ -91,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['ajax_action'] ?? '') === '
     }
     $theme = in_array($_POST['ui_theme'] ?? '', ['light', 'dark'], true)
         ? $_POST['ui_theme'] : 'light';
-    $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
+    $userId = (int)$_oei_userId ?: null;
     $repo->set($facilityId, 'ui_theme', $theme, $userId);
     oei_json_response(['ok' => true, 'theme' => $theme]);
 }
@@ -102,8 +102,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
     if (!CsrfUtils::verifyCsrfToken($_POST['csrf_token_form'] ?? '', $session)) {
         die('CSRF validation failed');
     }
-    $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
+    $userId = (int)$_oei_userId ?: null;
     $keys = array_keys(SettingsRepository::defaults());
+    // An inactive transport's controls are omitted by the browser. Keep their
+    // existing values rather than clearing them or accepting forged stale data.
+    $transport = (string)($_POST['hl7_transport'] ?? $repo->get($facilityId, 'hl7_transport'));
+    if (!in_array($transport, ['MLLP','HTTP'], true)) {
+        http_response_code(400);
+        exit(xlt('Invalid HL7 transport.'));
+    }
+    if ($manifest->featureEnabled('hl7_adt') && $transport === 'HTTP' && isset($_POST['hl7_http_url'])) {
+        $url = trim((string)$_POST['hl7_http_url']);
+        if (($url !== '' || isset($_POST['hl7_enabled'])) &&
+            (!filter_var($url, FILTER_VALIDATE_URL) || !in_array(strtolower((string)parse_url($url, PHP_URL_SCHEME)), ['http','https'], true))) {
+            http_response_code(400);
+            exit(xlt('Enter a valid HTTP or HTTPS endpoint URL.'));
+        }
+    }
     $values = [];
     $selectedContexts = [];
     foreach ((array)($_POST['facility_enabled_contexts'] ?? []) as $__ctxKey) {
@@ -142,6 +157,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
     ], $userId);
 
     foreach ($keys as $k) {
+        if (str_starts_with($k, 'hl7_') && (!$manifest->featureEnabled('hl7_adt') ||
+            ($transport === 'MLLP' && in_array($k,['hl7_http_url','hl7_http_bearer'],true)) ||
+            ($transport === 'HTTP' && in_array($k,['hl7_mllp_host','hl7_mllp_port'],true)))) {
+            continue;
+        }
         if ($k === 'hl7_event_codes' && isset($_POST['hl7_event_codes_present'])) {
             $supported = ['A01','A02','A03','A04','A08','A14','A15','A16','A25','A26','A27'];
             $values[$k] = implode(',', array_intersect($supported, (array)($_POST[$k] ?? [])));
@@ -290,7 +310,7 @@ if (ob_get_level() > 0) {
             <div class="alert alert-success py-2"><?= xlt('Facility profile and settings saved.') ?></div>
         <?php endif; ?>
 
-        <form method="post" class="row g-0">
+        <form id="oei-settings-form" method="post" action="settings.php?facility_id=<?= (int)$facilityId ?>" class="row g-0">
             <input type="hidden" name="csrf_token_form" value="<?= htmlspecialchars($csrf) ?>">
             <input type="hidden" name="facility_id" value="<?= (int)$facilityId ?>">
 
@@ -591,8 +611,7 @@ if (ob_get_level() > 0) {
                                 <div class="col-12">
                                     <div class="form-check form-switch">
                                         <input class="form-check-input" type="checkbox" name="hl7_enabled" id="hl7_enabled"
-                                            value="1" <?= ($settings['hl7_enabled'] ?? '0') === '1' ? 'checked' : '' ?>
-                                            onchange="toggleHl7Fields()">
+                                            value="1" <?= ($settings['hl7_enabled'] ?? '0') === '1' ? 'checked' : '' ?>>
                                         <label class="form-check-label fw-semibold" for="hl7_enabled">
                                             <?= xlt('Enable HL7 ADT outbound messaging') ?>
                                         </label>
@@ -621,13 +640,13 @@ if (ob_get_level() > 0) {
 
                                 <div class="col-12 col-md-4"><!-- spacer --></div>
 
-                                <div id="mllpFields" class="col-12">
+                                <div id="mllpFields" class="col-12" <?= ($settings['hl7_transport'] ?? 'MLLP') === 'HTTP' ? 'style="display:none;"' : '' ?>>
                                     <div class="row g-3">
                                         <div class="col-12 col-md-8">
                                             <label class="form-label"><?= xlt('MLLP Host') ?></label>
                                             <input type="text" name="hl7_mllp_host" class="form-control font-monospace"
                                                 value="<?= htmlspecialchars((string)($settings['hl7_mllp_host'] ?? '127.0.0.1')) ?>"
-                                                placeholder="127.0.0.1">
+                                                placeholder="127.0.0.1" <?= ($settings['hl7_transport'] ?? 'MLLP') === 'HTTP' ? 'disabled' : '' ?>>
                                             <div class="form-text">
                                                 <?= xlt('Hostname or IP of your integration engine (Mirth Connect, Rhapsody, etc.)') ?>
                                             </div>
@@ -636,7 +655,7 @@ if (ob_get_level() > 0) {
                                             <label class="form-label"><?= xlt('MLLP Port') ?></label>
                                             <input type="number" name="hl7_mllp_port" class="form-control font-monospace"
                                                 value="<?= htmlspecialchars((string)($settings['hl7_mllp_port'] ?? '2575')) ?>"
-                                                placeholder="2575">
+                                                placeholder="2575" min="1" max="65535" <?= ($settings['hl7_transport'] ?? 'MLLP') === 'HTTP' ? 'disabled' : '' ?>>
                                         </div>
                                     </div>
                                 </div>
@@ -698,20 +717,20 @@ if (ob_get_level() > 0) {
                                     <div class="form-text"><?= xlt('Enable pending events only after agreeing on event semantics and destination identifiers with the receiver.') ?></div>
                                 </div>
 
-                                <div id="httpFields" class="col-12" style="display:none;">
+                                <div id="httpFields" class="col-12" <?= ($settings['hl7_transport'] ?? 'MLLP') !== 'HTTP' ? 'style="display:none;"' : '' ?>>
                                     <div class="row g-3">
                                         <div class="col-12">
                                             <label class="form-label"><?= xlt('HTTP Endpoint URL') ?></label>
                                             <input type="url" name="hl7_http_url" class="form-control font-monospace"
                                                 value="<?= htmlspecialchars((string)($settings['hl7_http_url'] ?? '')) ?>"
-                                                placeholder="https://mirth.example.com/hl7">
+                                                placeholder="https://mirth.example.com/hl7" <?= ($settings['hl7_transport'] ?? 'MLLP') !== 'HTTP' ? 'disabled' : '' ?>>
                                         </div>
                                         <div class="col-12 col-md-6">
                                             <label class="form-label"><?= xlt('HTTP Bearer Token') ?>
                                                 <span class="text-muted fw-normal small">(optional)</span></label>
                                             <input type="password" name="hl7_http_bearer" class="form-control font-monospace"
                                                 value="<?= htmlspecialchars((string)($settings['hl7_http_bearer'] ?? '')) ?>"
-                                                autocomplete="off">
+                                                autocomplete="off" <?= ($settings['hl7_transport'] ?? 'MLLP') !== 'HTTP' ? 'disabled' : '' ?>>
                                         </div>
                                     </div>
                                 </div>
@@ -1047,7 +1066,7 @@ if (ob_get_level() > 0) {
             <?php endif; // ip_board ?>
 
             <div class="col-12">
-                <button class="btn btn-primary px-4"><?= xlt('Save Settings') ?></button>
+                <button type="submit" form="oei-settings-form" class="btn btn-primary px-4"><?= xlt('Save Settings') ?></button>
             </div>
 
         </form>
@@ -1055,8 +1074,14 @@ if (ob_get_level() > 0) {
 
     <script>
         function toggleTransport(val) {
-            document.getElementById('mllpFields').style.display = (val === 'MLLP') ? '' : 'none';
-            document.getElementById('httpFields').style.display = (val === 'HTTP') ? '' : 'none';
+            for (const [id, active] of [['mllpFields', val === 'MLLP'], ['httpFields', val === 'HTTP']]) {
+                const panel = document.getElementById(id);
+                if (!panel) continue;
+                panel.style.display = active ? '' : 'none';
+                panel.querySelectorAll('input, select, textarea').forEach(control => {
+                    control.disabled = !active;
+                });
+            }
         }
 
         (function () {

@@ -91,3 +91,16 @@ Inpatient discharge planning also emits A16 where appropriate. There is no
 new A06/A07 conversion, identity merge, bed status, or true discharge reversal
 workflow in this change. The new unit tests exercise transitions and fields;
 installed browser acceptance of the new pending workflows remains outstanding.
+
+### OE-06 — HL7 settings form
+
+The original transport toggle only changed CSS visibility. A nonempty invalid
+HTTP URL could therefore prevent native browser validation from submitting the
+form while MLLP was selected. The corrected form disables inactive transport
+controls both in server-rendered markup and when switching transports, preserves
+their stored settings, removes the undefined toggleHl7Fields handler, and uses
+the resolved session user for audit attribution. An installed browser regression
+checks POST, database persistence and reload for both transports. This is a
+reproducible failure mechanism, not proof that the original demo incident had
+that exact invalid value. Do not bypass validation with form.submit() or
+novalidate.
