@@ -1,0 +1,82 @@
+name: OpenEMR release integration
+
+on:
+  push:
+    branches: [main, 'fix/**', 'feature/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installed-openemr:
+    name: OpenEMR ${{ matrix.openemr }} browser acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        openemr: ['8.5.0', '8.6.0']
+    env:
+      OPENEMR_VERSION: ${{ matrix.openemr }}
+      INSTITUTIONAL_ACCEPTANCE: '1'
+      COMPOSE_PROJECT_NAME: institutional-acceptance
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install module and browser dependencies
+        run: |
+          composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps chromium
+      - name: Generate temporary test login
+        run: |
+          password="$(openssl rand -hex 18)Aa1!"
+          echo "::add-mask::$password"
+          echo "OPENEMR_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Start fresh OpenEMR release image
+        run: docker compose -f tests/openemr-compose.yml up -d --wait --wait-timeout 480
+      - name: Install and enable module using native installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          module=/var/www/localhost/htdocs/openemr/interface/modules/custom_modules/oe-module-institutional
+          stage="$(mktemp -d)"
+          mkdir "$stage/oe-module-institutional"
+          rsync -a --exclude='.git' --exclude='.github' --exclude='tests' ./ "$stage/oe-module-institutional/"
+          docker compose -f tests/openemr-compose.yml cp "$stage/oe-module-institutional" openemr:"$(dirname "$module")/"
+          docker compose -f tests/openemr-compose.yml exec -T openemr test -f "$module/vendor/autoload.php"
+          for operation in discover install enable list; do
+            docker compose -f tests/openemr-compose.yml exec -T -w /var/www/localhost/htdocs/openemr openemr \
+              php bin/console openemr:zfc-module --site=default --modname=oe-module-institutional --modaction="$operation"
+          done
+      - name: Verify real registration workflow in Chromium
+        run: python tests/openemr_acceptance.py
+      - name: Collect diagnostics
+        if: failure() && env.OPENEMR_TEST_PASSWORD != ''
+        run: |
+          docker compose -f tests/openemr-compose.yml ps
+          docker compose -f tests/openemr-compose.yml logs --tail=200
+          docker compose -f tests/openemr-compose.yml exec -T openemr sh -c 'tail -n 100 /var/log/apache2/error.log' || true
+      - name: Save failure screenshot
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openemr-${{ matrix.openemr }}-failure
+          path: acceptance-failure.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Destroy disposable stack
+        if: always() && env.OPENEMR_TEST_PASSWORD != ''
+        run: docker compose -f tests/openemr-compose.yml down -v --remove-orphans
