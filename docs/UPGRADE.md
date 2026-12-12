@@ -104,3 +104,16 @@ checks POST, database persistence and reload for both transports. This is a
 reproducible failure mechanism, not proof that the original demo incident had
 that exact invalid value. Do not bypass validation with form.submit() or
 novalidate.
+
+### OE-11 — Quick Arrival patient identity
+
+Quick Arrival now performs an exact public patient identifier (pubpid / MRN)
+lookup without numeric conversion or fallback to internal PID. Staff must
+verify the displayed name and DOB and confirm registration. A short-lived
+session-bound confirmation is consumed on submission; identity and uniqueness
+are checked again inside the native registration transaction. Duplicate or
+unmatched MRNs are rejected. Search is submitted by POST rather than in the URL.
+Episode Intake remains available for broader search; its legacy search
+behavior is unchanged. No historical patient or encounter identifiers are
+modified. Browser regression covers MRN/PID collision, leading zeros,
+ambiguous MRN, stale confirmation and duplicate registration.

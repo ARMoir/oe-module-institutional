@@ -56,8 +56,8 @@ def main():
     check(sql("SELECT COUNT(*) FROM patient_data WHERE pid IN (910001,910002);") == "0",
           "Synthetic fixture IDs are unused")
     sql("""INSERT INTO patient_data (pid,pubpid,fname,lname,DOB,sex)
-           VALUES (910001,'CI-910001','Quick','Synthetic','1990-01-01','Male'),
-                  (910002,'CI-910002','Intake','Synthetic','1991-01-01','Female');""")
+           VALUES (910001,'910002','Quick','Synthetic','1990-01-01','Male'),
+                  (910002,'000CI-02','Intake','Synthetic','1991-01-01','Female');""")
     # Real MLLP receiver on the isolated Compose network. Test processing only.
     sql(f"""INSERT INTO oei_settings (facility_id, setting_key, setting_value, updated_datetime)
            VALUES ({facility},'hl7_enabled','1',NOW()),
@@ -102,18 +102,50 @@ def main():
             board = MODULE + f"/ed_board.php?facility_id={facility}"
             intake = MODULE + f"/intake.php?facility_id={facility}&q={pids[1]}"
 
-            def quick_arrival(pid):
+            def find_mrn(mrn):
                 response = page.goto(board, wait_until="domcontentloaded")
                 check(response is not None and response.ok, "ED board returns HTTP success")
-                form = page.locator('form').filter(has=page.locator('input[name="action"][value="arrival"]'))
+                lookup = page.locator("#quick-arrival-lookup")
+                lookup.locator('[name="mrn"]').fill(mrn)
+                with page.expect_navigation(wait_until="domcontentloaded"):
+                    lookup.locator("button").click()
+
+            def quick_arrival(pid):
+                mrn = {pids[0]:"910002", pids[1]:"000CI-02"}[pid]
+                find_mrn(mrn)
+                form = page.locator("#quick-arrival-confirm")
                 expect(form).to_have_count(1)
-                form.locator('[name="pid"]').fill(str(pid))
+                expect(page.locator("#quick-arrival-patient")).to_contain_text("1990-01-01" if pid == pids[0] else "1991-01-01")
+                expect(page.locator("#quick-arrival-patient")).to_contain_text(mrn)
+                form.locator('[name="confirm_identity"]').check()
                 form.locator('[name="chief_complaint"]').fill("Synthetic CI arrival")
                 form.locator('[name="acuity_esi"]').select_option("3")
                 with page.expect_navigation(wait_until="domcontentloaded"):
                     form.locator("button").click()
 
+            find_mrn("910001")
+            expect(page.locator("#quick-arrival-confirm")).to_have_count(0)
+            check(counts(pids[0]) == (0,0,0,0), "Internal PID never falls back to patient lookup")
+            find_mrn("000CI-02")
+            expect(page.locator("#quick-arrival-patient")).to_contain_text("1991-01-01")
+            expect(page.locator("#quick-arrival-patient")).to_contain_text("000CI-02")
+            check(counts(pids[1]) == (0,0,0,0), "Leading-zero alphanumeric MRN lookup does not register")
+            sql("UPDATE patient_data SET pubpid='910002' WHERE pid=910002;")
+            find_mrn("910002")
+            expect(page.locator("#quick-arrival-confirm")).to_have_count(0)
+            check(counts(pids[0]) == (0,0,0,0) and counts(pids[1]) == (0,0,0,0), "Duplicate MRN fails closed")
+            sql("UPDATE patient_data SET pubpid='000CI-02' WHERE pid=910002;")
+            find_mrn("910002")
+            expect(page.locator("#quick-arrival-confirm")).to_have_count(1)
+            sql("UPDATE patient_data SET DOB='1990-02-01' WHERE pid=910001;")
+            form = page.locator("#quick-arrival-confirm")
+            form.locator('[name="confirm_identity"]').check()
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                form.locator("button").click()
+            check(counts(pids[0]) == (0,0,0,0), "Changed identity between lookup and confirmation rejected")
+            sql("UPDATE patient_data SET DOB='1990-01-01' WHERE pid=910001;")
             quick_arrival(pids[0])
+            check(counts(pids[1]) == (0,0,0,0), "Numeric MRN collision with another patient's PID registers correct patient only")
             actual = counts(pids[0])
             print(f"Quick Arrival row counts (encounter, form, episode, WAITING): {actual}", flush=True)
             check(actual == (1, 1, 1, 1), "Quick Arrival creates native encounter, chart form, episode and WAITING status")
@@ -322,7 +354,7 @@ def main():
                   "Reproduced original hidden HTTP URL validation blocker")
             form.locator('[name="hl7_http_url"]').evaluate("(el) => el.disabled = true")
             form.locator('[name="hl7_mllp_port"]').fill("2576")
-            form.locator('[name="hl7_ack_timeout"]').fill("47")
+            form.locator('[name="hl7_mllp_ack_timeout"]').fill("47")
             form.locator('[name="hl7_ack_accepted_codes"]').select_option("AA,CA")
             form.locator('[name="hl7_enabled"]').uncheck()
             invalid = form.evaluate("(el) => Array.from(el.elements).filter(x => x.willValidate && !x.validity.valid).map(x => x.name)")
@@ -338,7 +370,7 @@ def main():
                   "Unchecked HL7 enabled flag saved")
             page.goto(settings_url, wait_until="domcontentloaded")
             expect(page.locator('[name="hl7_mllp_port"]')).to_have_value("2576")
-            expect(page.locator('[name="hl7_ack_timeout"]')).to_have_value("47")
+            expect(page.locator('[name="hl7_mllp_ack_timeout"]')).to_have_value("47")
             expect(page.locator('[name="hl7_enabled"]')).not_to_be_checked()
             page.locator('[name="hl7_transport"]').select_option("HTTP")
             expect(page.locator('[name="hl7_mllp_port"]')).to_be_disabled()

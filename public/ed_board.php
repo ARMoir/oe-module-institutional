@@ -272,36 +272,59 @@ $href = institutional_bootstrap5_href($manifest);
         <div class="card shadow-sm mb-3">
             <div class="card-header"><?= xlt("Quick Arrival") ?></div>
             <div class="card-body">
-                <form method="post" class="row g-2" action="ed_board.php?facility_id=<?= urlencode((string)$facilityId) ?>">
-                    <input type="hidden" name="csrf_token_form" value="<?= htmlspecialchars($data['csrf']) ?>">
-                    <input type="hidden" name="action" value="arrival">
-
-                    <div class="col-12 col-md-2">
-                        <label class="form-label"><?= xlt("PID") ?></label>
-                        <input name="pid" class="form-control" inputmode="numeric" required>
+                <form method="post" id="quick-arrival-lookup" class="row g-2" action="ed_board.php?facility_id=<?= (int)$facilityId ?>">
+                    <input type="hidden" name="csrf_token_form" value="<?= attr($data['csrf']) ?>">
+                    <input type="hidden" name="action" value="arrival_lookup">
+                    <div class="col-12 col-md-7">
+                        <label class="form-label" for="arrival_mrn"><?= xlt('Medical record number (MRN)') ?></label>
+                        <input id="arrival_mrn" name="mrn" class="form-control" maxlength="255" autocomplete="off" required>
+                        <div class="form-text"><?= xlt('Enter the exact public patient identifier, including leading zeros.') ?></div>
                     </div>
-
-                    <div class="col-12 col-md-6">
-                        <label class="form-label"><?= xlt("Chief complaint") ?></label>
-                        <input name="chief_complaint" class="form-control" placeholder="<?= xla("e.g., chest pain, SOB, fall") ?>">
+                    <div class="col-12 col-md-3 align-self-center">
+                        <button type="submit" class="btn btn-outline-primary"><?= xlt('Find patient') ?></button>
                     </div>
-
-                    <div class="col-12 col-md-2">
-                        <label class="form-label"><?= xlt("ESI") ?></label>
-                        <select name="acuity_esi" class="form-select">
-                            <option value=""><?= xlt("—") ?></option>
-                            <option>1</option>
-                            <option>2</option>
-                            <option>3</option>
-                            <option>4</option>
-                            <option>5</option>
-                        </select>
-                    </div>
-
-                    <div class="col-12 col-md-2 d-flex align-items-end">
-                        <button class="btn btn-primary w-100"><?= xlt("Add to Board") ?></button>
-                    </div>
+                    <?php if ($manifest->featureEnabled('intake')): ?>
+                        <div class="col-12 col-md-2 align-self-center">
+                            <a href="intake.php?facility_id=<?= (int)$facilityId ?>"><?= xlt('Episode Intake') ?></a>
+                        </div>
+                    <?php endif; ?>
                 </form>
+                <?php if ($data['arrival_error'] !== ''): ?>
+                    <div class="alert alert-warning mt-3" role="alert"><?= text($data['arrival_error']) ?></div>
+                <?php endif; ?>
+                <?php if ($data['arrival_match'] !== null):
+                    $match = $data['arrival_match'];
+                    $patient = $match['patient'];
+                ?>
+                    <div class="border rounded p-3 mt-3" id="quick-arrival-patient">
+                        <div class="fw-bold"><?= text($patient['lname'] . ', ' . $patient['fname']) ?></div>
+                        <div><?= xlt('DOB') ?>: <?= text($patient['DOB']) ?> · <?= xlt('MRN') ?>: <?= text($patient['pubpid']) ?></div>
+                        <p class="small mt-2"><?= xlt('Verify the patient name and date of birth before registering.') ?></p>
+                        <form method="post" id="quick-arrival-confirm" class="row g-2" action="ed_board.php?facility_id=<?= (int)$facilityId ?>">
+                            <input type="hidden" name="csrf_token_form" value="<?= attr($data['csrf']) ?>">
+                            <input type="hidden" name="action" value="arrival">
+                            <input type="hidden" name="arrival_token" value="<?= attr($match['token']) ?>">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label"><?= xlt('Chief complaint') ?></label>
+                                <input name="chief_complaint" class="form-control">
+                            </div>
+                            <div class="col-12 col-md-2">
+                                <label class="form-label"><?= xlt('ESI') ?></label>
+                                <select name="acuity_esi" class="form-select">
+                                    <option value=""><?= xlt('—') ?></option>
+                                    <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-check-label"><input type="checkbox" class="form-check-input" required name="confirm_identity" value="1"> <?= xlt('I verified the patient name and date of birth.') ?></label>
+                            </div>
+                            <div class="col-12">
+                                <button type="submit" class="btn btn-primary"><?= xlt('Confirm and add to board') ?></button>
+                                <a class="btn btn-outline-secondary" href="ed_board.php?facility_id=<?= (int)$facilityId ?>"><?= xlt('Cancel') ?></a>
+                            </div>
+                        </form>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
 

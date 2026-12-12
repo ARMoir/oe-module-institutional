@@ -21,6 +21,7 @@ use OpenEMR\Common\Session\SessionWrapperFactory;
 use OpenEMR\Modules\Institutional\Core\Domain\Disposition;
 use OpenEMR\Modules\Institutional\Core\Domain\EpisodeStatus;
 use OpenEMR\Modules\Institutional\Core\Repository\EpisodeRepository;
+use OpenEMR\Modules\Institutional\Core\Service\QuickArrivalPatientService;
 use OpenEMR\Modules\Institutional\Core\Ui\Flash;
 // was AdtLite
 use OpenEMR\Modules\Institutional\ObservationStay\Submodule\ObsCore\Service\ObsService;
@@ -43,17 +44,30 @@ final class EdBoardController
     {
         $csrf = CsrfUtils::collectCsrfToken(session:SessionWrapperFactory::getInstance()->getActiveSession());
 
+        $arrivalMatch = null;
+        $arrivalError = '';
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $session = SessionWrapperFactory::getInstance()->getActiveSession();
             if (!CsrfUtils::verifyCsrfToken($_POST['csrf_token_form'] ?? '', $session)) {
                 die('CSRF validation failed');
             }
-            $this->processPost($facilityId, $userId);
-            header("Location: ed_board.php?facility_id=" . urlencode((string)$facilityId));
-            exit;
+            if (($_POST['action'] ?? '') === 'arrival_lookup') {
+                try {
+                    $arrivalMatch = (new QuickArrivalPatientService())->lookup(
+                        (string)($_POST['mrn'] ?? ''), $facilityId, $userId);
+                } catch (\Throwable) {
+                    $arrivalError = xlt('No unique accessible MRN match. Check the identifier or use Episode Intake.');
+                }
+            } else {
+                $this->processPost($facilityId, $userId);
+                header("Location: ed_board.php?facility_id=" . urlencode((string)$facilityId));
+                exit;
+            }
         }
 
         return [
+            'arrival_match' => $arrivalMatch,
+            'arrival_error' => $arrivalError,
             'rows' => $this->episodes->fetchBoard($facilityId),
             'locations' => $this->locations->listActive($facilityId),
             'csrf' => $csrf,
@@ -86,13 +100,25 @@ final class EdBoardController
 
         switch ($action) {
             case 'arrival':
-                $pid = (int)($_POST['pid'] ?? 0);
+                // Ignore any caller-supplied PID. Only the server-held
+                // confirmed identity may create the encounter.
+                try {
+                    if (($_POST['confirm_identity'] ?? '') !== '1') {
+                        throw new \RuntimeException('Identity confirmation required');
+                    }
+                    $confirmed = (new QuickArrivalPatientService())->consume(
+                        (string)($_POST['arrival_token'] ?? ''), $facilityId, $userId);
+                    $pid = $confirmed['pid'];
+                } catch (\Throwable) {
+                    Flash::addError(xlt('Find and confirm the patient before registration.'));
+                    return;
+                }
                 $chief = trim((string)($_POST['chief_complaint'] ?? '')) ?: null;
                 $esiRaw = trim((string)($_POST['acuity_esi'] ?? ''));
                 $esi = is_numeric($esiRaw) ? (int)$esiRaw : null;
                 if ($pid > 0) {
                     try {
-                        $this->episodes->createArrival($pid, $facilityId, $chief, $esi, $userId);
+                        $this->episodes->createArrival($pid, $facilityId, $chief, $esi, $userId, null, null, $confirmed);
                     } catch (\Throwable $e) {
                         // Record diagnostic location without logging patient data
                         // or exception messages that may contain SQL parameters.

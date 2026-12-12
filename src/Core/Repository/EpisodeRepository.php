@@ -17,6 +17,7 @@ namespace OpenEMR\Modules\Institutional\Core\Repository;
 use OpenEMR\Common\Acl\AclMain;
 use OpenEMR\Common\Database\QueryUtils;
 use OpenEMR\Modules\Institutional\Core\Service\NativeEncounterService;
+use OpenEMR\Modules\Institutional\Core\Service\QuickArrivalPatientService;
 use OpenEMR\Services\EncounterService;
 use OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\AdtNotificationService;
 
@@ -30,7 +31,7 @@ final class EpisodeRepository
 
     public function createArrival(
         int $pid, int $facilityId, ?string $chiefComplaint, ?int $esi, ?int $userId,
-        ?string $arrivalMode = null, ?string $triageNote = null
+        ?string $arrivalMode = null, ?string $triageNote = null, ?array $confirmedPatient = null
     ): int {
         if ($pid <= 0 || $facilityId <= 0) {
             throw new \RuntimeException(xlt('Select a patient and facility.'));
@@ -40,8 +41,11 @@ final class EpisodeRepository
         // Instantiate before the transaction; core may initialize missing UUIDs.
         $encounters = new EncounterService();
         $episodeId = QueryUtils::inTransaction(function () use (
-            $pid, $facilityId, $chiefComplaint, $esi, $userId, $arrivalMode, $triageNote, $native, $encounters
+            $pid, $facilityId, $chiefComplaint, $esi, $userId, $arrivalMode, $triageNote, $native, $encounters, $confirmedPatient
         ): int {
+            if ($confirmedPatient !== null) {
+                QuickArrivalPatientService::verify($confirmedPatient, $pid);
+            }
             // Serialize both registration paths for this patient. An active
             // ED/OBS episode at this facility must be resolved on the board.
             $patient = QueryUtils::querySingleRow(
