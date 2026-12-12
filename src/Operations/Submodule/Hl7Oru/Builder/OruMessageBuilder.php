@@ -81,7 +81,9 @@ final class OruMessageBuilder
                 3=>$this->ei('OE-RPT-'.$first['report_id']),
                 4=>self::ce((string)$first['procedure_code'],(string)$first['procedure_name'],(string)($first['order_loinc']??'')),
                 7=>self::stamp($first['date_collected']??null,(string)($first['date_collected_tz']??'')),
-                22=>self::stamp($first['date_report']??null,(string)($first['date_report_tz']??'')),25=>$status])];
+                22=>self::stamp($first['date_report']??null,(string)($first['date_report_tz']??'')),
+                // This builder is exclusively for native laboratory_test orders.
+                24=>'LAB',25=>$status])];
         if (!empty($first['report_notes'])) {
             $segments[] = self::segment('NTE',[1=>'1',3=>self::esc((string)$first['report_notes'])]);
         }

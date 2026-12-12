@@ -29,13 +29,23 @@ foreach (['prelim'=>'P','final'=>'F','correct'=>'C'] as $status=>$expected) {
     same('30^^^EHR^VN',$parts['PV1'][19]);
     same('OE-ORD-1-1^EHR',$parts['OBR'][2]);
     same('OE-RPT-7^EHR',$parts['OBR'][3]);
+    same('LAB',$parts['OBR'][24]);
     same($expected,$parts['OBR'][25]);
     same('NM',$parts['OBX'][2]);
     same('NA^Sodium^99OE^2951-2^Sodium^LN',$parts['OBX'][3]);
     same('17',$parts['OBX'][4]);same('140',$parts['OBX'][5]);same($expected,$parts['OBX'][11]);
     same('a\\F\\b\\S\\c',$parts['NTE'][3]);
 }
-same('A',OruMessageBuilder::status([$row,array_replace($row,['result_id'=>18,'result_status'=>'final'])]));
+$partialRows=[$row,array_replace($row,['result_id'=>18,'result_status'=>'final'])];
+same('A',OruMessageBuilder::status($partialRows));
+$partialMessage=$b->build($episode,$patient,$partialRows);
+foreach (explode("\r",$partialMessage) as $segment) {
+    if (str_starts_with($segment,'OBR|')) {
+        $fields=explode('|',$segment);
+        same('LAB',$fields[24]);
+        same('A',$fields[25]);
+    }
+}
 foreach ([['result_status'=>'cancel'],['result_status'=>'error'],['report_status'=>'final'],['result'=>'bad'],['document_id'=>1]] as $changes) {
     try { $b->build($episode,$patient,[array_replace($row,$changes)]); }
     catch (DomainException) { continue; }
