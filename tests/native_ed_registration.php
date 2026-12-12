@@ -150,6 +150,11 @@ namespace {
     use OpenEMR\Modules\Institutional\Core\Repository\EpisodeRepository;
     use OpenEMR\Modules\Institutional\Shared\Submodule\Intake\Repository\EpisodeIntakeRepository;
 
+    if (PHP_SAPI !== 'cli') {
+        http_response_code(404);
+        exit;
+    }
+
     function xlt(string $value): string { return $value; }
 
     require __DIR__ . '/../src/Core/Service/NativeEncounterService.php';
