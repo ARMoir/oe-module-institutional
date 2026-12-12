@@ -1,6 +1,7 @@
 """Browser acceptance tests against a disposable, installed OpenEMR release."""
 import os
 import re
+import uuid
 import subprocess
 from pathlib import Path
 from urllib.parse import urlencode
@@ -373,6 +374,92 @@ def verify_mdm_export(page, facility, pid, encounter, episode):
     print("PASS: independent MDM settings, native note eligibility, T02/T08, ACK and persistent log",flush=True)
 
 
+def author_native_supplemental_data(page, facility, pid, eid):
+    """Use authenticated native 8.6 save paths for the supplemental ADT fixture."""
+    summary = BASE + "/interface/patient_file/summary/"
+    board = MODULE + f"/ed_board.php?facility_id={facility}"
+    page.goto(board,wait_until="domcontentloaded")
+    token=page.locator('input[name="csrf_token_form"]').first.get_attribute("value")
+    check(bool(token),"Native chart switch has session CSRF token")
+    response=page.request.get(summary+"demographics.php?"+urlencode({
+        "set_pid":pid,"set_encounterid":eid,"csrf_token_form":token}))
+    check(response.ok,"Native patient chart opened for fixture")
+
+    # Real native medical-problem form, with an explicitly linked encounter.
+    # I10 is already available through the imported ICD-10-CM code catalog.
+    issue_url=summary+"add_edit_issue.php?"+urlencode({
+        "thispid":pid,"thisenc":eid,"thistype":"medical_problem"})
+    page.goto(issue_url,wait_until="domcontentloaded")
+    form=page.locator('form[name="theform"]')
+    expect(form).to_have_count(1)
+    fields=form.evaluate("(el) => Object.fromEntries(new FormData(el))")
+    fields.update({"form_title":"Synthetic native hypertension",
+                   "form_diagnosis":"ICD10:I10","form_save":"Save",
+                   "form_active":"1"})
+    response=page.request.post(issue_url,form=fields)
+    check(response.ok,"Native encounter-linked diagnosis form submitted")
+    check(sql(f"SELECT COUNT(*) FROM issue_encounter ie JOIN lists l ON l.id=ie.list_id AND l.pid=ie.pid "
+              f"WHERE ie.pid={pid} AND ie.encounter={eid} AND l.type='medical_problem' AND l.activity=1 "
+              "AND l.diagnosis='ICD10:I10';")=="1","Native medical problem linked to the encounter")
+
+    # The insurance editor's own authenticated internal API (same validation
+    # and save service as the native GUI). The editor provides its API CSRF token.
+    edit=page.request.get(summary+"insurance_edit.php")
+    check(edit.ok,"Native insurance editor rendered")
+    match=re.search(r"""let csrfToken\s*=\s*(['"])(.*?)\1\s*;""",edit.text())
+    check(bool(match),"Native insurance editor supplies API CSRF token")
+    puuid=str(uuid.UUID(hex=sql(f"SELECT HEX(uuid) FROM patient_data WHERE pid={pid};")))
+    sex=sql("SELECT option_id FROM list_options WHERE list_id='sex' AND activity=1 AND LOWER(title)='female' LIMIT 1;")
+    check(bool(sex),"Native female demographic option available")
+    policy={"type":"primary","provider":"990001","plan_name":"CI Plan",
+            "policy_number":"CI-POLICY","group_number":"CI-GROUP",
+            "subscriber_fname":"Second","subscriber_lname":"Synthetic",
+            "subscriber_relationship":"self","subscriber_DOB":"1992-01-01",
+            "subscriber_street":"1 Synthetic Way","subscriber_city":"Test City",
+            "subscriber_postal_code":"01001","subscriber_state":"MA",
+            "subscriber_sex":sex,"accept_assignment":"TRUE",
+            "date":"2000-01-01","date_end":"2098-12-31"}
+    url=BASE+f"/apis/default/api/patient/{puuid}/insurance"
+    headers={"apicsrftoken":match.group(2),"Content-Type":"application/json","Accept":"application/json"}
+    response=page.request.post(url,headers=headers,data=policy)
+    check(response.ok,f"Native insurance API accepted current policy (HTTP {response.status})")
+    future=dict(policy,plan_name="Future Plan",policy_number="FUTURE-POLICY",date="2099-01-01",date_end=None)
+    response=page.request.post(url,headers=headers,data=future)
+    check(response.ok,f"Native insurance API accepted future policy (HTTP {response.status})")
+    check(sql(f"SELECT COUNT(*) FROM insurance_data WHERE pid={pid} AND policy_number IN ('CI-POLICY','FUTURE-POLICY');")=="2",
+          "Native coverage save created both policies")
+
+    # Submit native demographics relation form. The existing synthetic intake
+    # patient is the related person, so OpenEMR creates the person/link itself.
+    field=sql("SELECT field_id FROM layout_options WHERE form_id='DEM' AND data_type=56 AND uor>0 ORDER BY seq LIMIT 1;")
+    check(bool(field),"Native structured related-person demographics field enabled")
+    page.goto(summary+"demographics_full.php",wait_until="domcontentloaded")
+    form=page.locator("#DEM")
+    expect(form).to_have_count(1)
+    owner=sql(f"SELECT id FROM contact WHERE foreign_table_name='patient_data' AND foreign_id={pid} ORDER BY id LIMIT 1;")
+    target=sql("SELECT id FROM patient_data WHERE pid=910002;")
+    check(owner.isdigit() and target.isdigit(),"Native relation form has contact owner and synthetic target")
+    relationship=sql("SELECT option_id FROM list_options WHERE list_id='related_person_relationship' AND activity=1 AND option_id='FND' LIMIT 1;")
+    if not relationship:
+        relationship=sql("SELECT option_id FROM list_options WHERE list_id='related_person_relationship' AND activity=1 ORDER BY seq LIMIT 1;")
+    check(bool(relationship),"Native relationship list has an active code")
+    fields=form.evaluate("(el) => Array.from(new FormData(el).entries()).filter(([k,v]) => typeof v === 'string')")
+    prefix=f"form_{field}[0]"
+    fields=[(k,v) for k,v in fields if not k.startswith(f"form_{field}[")]
+    relation={"data_action":"ADD","owner_contact_id":owner,"target_table":"patient_data",
+              "target_id":target,"relationship":relationship,"is_emergency_contact":"1",
+              "contact_priority":"1","active":"1","first_name":"Intake","last_name":"Synthetic"}
+    fields.extend((f"{prefix}[{key}]",value) for key,value in relation.items())
+    response=page.request.post(summary+"demographics_save.php",
+        headers={"Content-Type":"application/x-www-form-urlencoded"},data=urlencode(fields))
+    check(response.ok,"Native structured emergency-contact form submitted")
+    check(sql(f"SELECT COUNT(*) FROM contact c JOIN contact_relation cr ON cr.contact_id=c.id "
+              f"JOIN person p ON p.id=cr.target_id WHERE c.foreign_table_name='patient_data' "
+              f"AND c.foreign_id={pid} AND cr.target_table='person' AND cr.active=1 "
+              "AND cr.is_emergency_contact=1 AND p.first_name='Intake' AND p.last_name='Synthetic';")=="1",
+          "Native demographic save created active structured emergency contact")
+
+
 def verify_facility_context(page, facility, first_episode):
     """Verify the selected facility, operational scoping and independent routing."""
     sql("INSERT INTO facility (name,facility_code,inactive) VALUES ('CI Second Institution','CI-SECOND',0),"
@@ -424,15 +511,14 @@ def verify_facility_context(page, facility, first_episode):
     sql(f"UPDATE patient_data SET contact_relationship='Legacy Emergency Contact',phone_contact='555-0199' WHERE pid={pid};"
         f"UPDATE form_encounter SET sensitivity='' WHERE pid={pid} AND encounter={eid};"
         "INSERT INTO insurance_companies (id,name) VALUES (990001,'CI Insurance');"
-        f"INSERT INTO insurance_data (pid,type,provider,plan_name,policy_number,group_number,subscriber_fname,subscriber_lname,date) "
-        f"VALUES ({pid},'primary','990001','CI Plan','CI-POLICY','CI-GROUP','Second','Synthetic','2000-01-01'),"
-        f"({pid},'primary','990001','Future Plan','FUTURE-POLICY','','Second','Synthetic','2099-01-01');"
+
         f"INSERT INTO billing (pid,encounter,code_type,code,code_text,activity,authorized) VALUES "
         f"({pid},{eid},'ICD10','E11.9','Type 2 diabetes without complications',1,1),"
         f"({pid},{eid},'ICD10','I10','Inactive diagnosis',0,1),"
         f"({pid},{eid},'CPT4','99281','Procedure, not a diagnosis',1,1);"
         f"INSERT INTO oei_settings (facility_id,setting_key,setting_value,updated_datetime) VALUES "
         f"({other},'hl7_include_diagnoses','1',NOW()),({other},'hl7_include_insurance','1',NOW()),({other},'hl7_include_contacts','1',NOW());")
+    author_native_supplemental_data(page,other,pid,eid)
     page.goto(MODULE+f"/ed_board.php?facility_id={other}",wait_until="domcontentloaded")
     clinical_row=page.locator("tr").filter(has=page.locator(f'input[name="episode_id"][value="{second[0]}"]'))
     with page.expect_navigation(wait_until="domcontentloaded"):
@@ -443,15 +529,16 @@ def verify_facility_context(page, facility, first_episode):
     check(kinds.index("PID")<kinds.index("NK1")<kinds.index("PV1")<kinds.index("DG1")<kinds.index("IN1"),
           "Supplemental segments follow ADT_A01 structure")
     diagnoses=[f for f in fields if f[0]=="DG1"]
-    check(len(diagnoses)==1 and diagnoses[0][3].split("^")[0]=="E11.9" and diagnoses[0][6]=="U",
-          "Active diagnosis exported, inactive and procedure rows excluded, no invented final status")
+    check(len(diagnoses)==2 and {d[3].split("^")[0] for d in diagnoses}=={"E11.9","I10"}
+          and all(d[6]=="U" for d in diagnoses),
+          "Native linked medical problem and authorized billing diagnosis exported, inactive and procedure rows excluded")
     coverage=[f for f in fields if f[0]=="IN1"]
     check(len(coverage)==1 and coverage[0][2]=="^CI Plan" and coverage[0][36]=="CI-POLICY"
           and coverage[0][3]=="990001^^^CI-SECOND" and coverage[0][22]=="1"
           and coverage[0][23]=="","Effective insurance excludes future coverage and uses IN1-22 priority")
     contacts=[f for f in fields if f[0]=="NK1"]
-    check(len(contacts)==1 and contacts[0][2]=="Legacy Emergency Contact" and contacts[0][5]=="555-0199^PRN^PH",
-          "Legacy emergency contact preserved without inferring relationship")
+    check(len(contacts)==1 and contacts[0][2]=="Synthetic^Intake" and contacts[0][7]=="E^Emergency contact^HL70131",
+          "Native structured emergency contact takes precedence over legacy demographic text")
     for table,page_name in (("oei_hl7_outbound_log","hl7_log.php"),("oei_hl7_oru_outbound_log","hl7_oru_log.php"),("oei_hl7_mdm_outbound_log","hl7_mdm_log.php")):
         log_id=int(sql(f"SELECT MIN(id) FROM {table} WHERE facility_id={facility};"))
         response=page.request.get(MODULE+f"/{page_name}?facility_id={other}&raw={log_id}")
