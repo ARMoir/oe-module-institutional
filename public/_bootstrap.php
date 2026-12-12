@@ -296,8 +296,9 @@ if ($manifest->featureEnabled('settings') && !empty($_SESSION['authSuperUser']))
     unset($__ck, $__done, $__wu);
 }
 
-// Clean up temporaries
-unset($_oei_userId, $_oei_requestedFacilityId, $_oei_facilityId);
+// Keep the resolved user and facility available to pages that include this
+// bootstrap. Only the untrusted requested facility is a temporary value.
+unset($_oei_requestedFacilityId);
 
 
 // ── Patient / user display helpers ──────────────────────────────────────────
