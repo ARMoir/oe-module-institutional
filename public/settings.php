@@ -259,9 +259,9 @@ if (ob_get_level() > 0) {
                 <?php if ($manifest->featureEnabled('hl7_adt')) : ?>
                     <a class="btn btn-sm btn-outline-secondary"
                         href="hl7_log.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('ADT Log') ?></a>
-                    <a class="btn btn-sm btn-outline-secondary" href="hl7_oru_settings.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('ORU Settings') ?></a>
-                    <a class="btn btn-sm btn-outline-secondary" href="hl7_oru_log.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('ORU Log') ?></a>
                 <?php endif; ?>
+                <a class="btn btn-sm btn-outline-secondary" href="hl7_oru_settings.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('ORU Settings') ?></a>
+                <a class="btn btn-sm btn-outline-secondary" href="hl7_oru_log.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('ORU Log') ?></a>
                 <a class="btn btn-sm btn-outline-secondary"
                     href="facility_directory.php?facility_id=<?= urlencode((string)$facilityId) ?>"><?= xlt('Facility Directory') ?></a>
                 <a class="btn btn-sm btn-outline-secondary"

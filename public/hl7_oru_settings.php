@@ -42,6 +42,12 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
     elseif (!empty($_POST['bearer']) && is_string($_POST['bearer'])) {
         $values['hl7_oru_http_bearer']=trim($_POST['bearer']);
     }
+    // These two keys are shared with ADT, not independent namespaces.
+    foreach (['hl7_assigning_authority','hl7_assigning_authority_oid'] as $key) {
+        if (isset($_POST[$key]) && is_string($_POST[$key])) {
+            $values[$key]=trim($_POST[$key]);
+        }
+    }
     $candidate=array_replace($s,$values);
     $date=$candidate['hl7_oru_start_date'];
     $validDate=$date!=='' && preg_match('/^\d{4}-\d{2}-\d{2}$/D',$date)
@@ -65,6 +71,14 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         if (!ctype_digit($value) || (int)$value<1 || (int)$value>$max) {
             $error=xl('Invalid port, timeout or retry setting.');
         }
+    }
+    if (!\OpenEMR\Modules\Institutional\Operations\Submodule\Hl7Adt\Service\AdtSourceIdentity::validOid($candidate['hl7_assigning_authority_oid'])) {
+        $error=xl('Invalid shared assigning authority OID.');
+    }
+    if ($candidate['hl7_oru_enabled']==='1' && !sqlQuery(
+        "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='oei_hl7_oru_outbound_log'"
+    )) {
+        $error=xl('Apply the ORU schema migration before enabling the interface.');
     }
     if ($error==='') {
         $repo->setMany($facilityId,$values,(int)$_oei_userId?:null);
@@ -90,7 +104,7 @@ $options=['transport'=>['MLLP','HTTP'],'processing_id'=>['T','P'],'ack_accepted_
 <a class="btn btn-outline-secondary" href="hl7_oru_log.php?facility_id=<?= $facilityId ?>"><?= xlt('ORU Log') ?></a></div></div>
 <?php if ($error!==''): ?><div class="alert alert-danger"><?= oru_attr($error) ?></div><?php endif; ?>
 <?php if (isset($_GET['saved'])): ?><div class="alert alert-success"><?= xlt('ORU settings saved.') ?></div><?php endif; ?>
-<div class="alert alert-info"><?= xlt('The ORU interface is independent of ADT delivery. Configure the shared identifier assigning authority in Institutional Settings. A start date is required to prevent unintended historical export. Verify receiver mappings before production use.') ?></div>
+<div class="alert alert-info"><?= xlt('The ORU interface is independent of ADT delivery. The identifier assigning authority fields below are shared with ADT. A start date is required to prevent unintended historical export. Verify receiver mappings before production use.') ?></div>
 <form method="post" action="hl7_oru_settings.php?facility_id=<?= $facilityId ?>">
 <input type="hidden" name="csrf_token_form" value="<?= oru_attr($csrf) ?>">
 <div class="card mb-3"><div class="card-header"><?= xlt('Result eligibility and acknowledgment policy') ?></div><div class="card-body">
@@ -107,6 +121,10 @@ $options=['transport'=>['MLLP','HTTP'],'processing_id'=>['T','P'],'ack_accepted_
 <?php foreach ($options[$key] as $option): ?><option value="<?= oru_attr($option) ?>" <?= $s['hl7_oru_'.$key]===$option?'selected':'' ?>><?= oru_attr($option) ?></option><?php endforeach; ?></select>
 <?php else: ?><input class="form-control" type="<?= $key==='start_date'?'date':'text' ?>" name="<?= oru_attr($key) ?>" id="<?= oru_attr($key) ?>" value="<?= oru_attr($s['hl7_oru_'.$key]) ?>"><?php endif; ?>
 </div><?php endforeach; ?>
+<?php foreach (['hl7_assigning_authority'=>'Shared assigning authority','hl7_assigning_authority_oid'=>'Shared assigning authority OID'] as $key=>$label): ?>
+<div class="col-md-6"><label class="form-label" for="<?= oru_attr($key) ?>"><?= text(xl($label)) ?></label>
+<input class="form-control" name="<?= oru_attr($key) ?>" id="<?= oru_attr($key) ?>" value="<?= oru_attr($s[$key]) ?>" placeholder="<?= xla('Optional; use the same namespace as ADT') ?>"></div>
+<?php endforeach; ?>
 <div class="col-md-6"><label for="bearer" class="form-label"><?= xlt('HTTP bearer token (leave blank to retain)') ?></label>
 <input class="form-control" type="password" id="bearer" name="bearer" autocomplete="new-password">
 <label><input type="checkbox" name="clear_bearer"> <?= xlt('Clear stored token') ?></label></div>

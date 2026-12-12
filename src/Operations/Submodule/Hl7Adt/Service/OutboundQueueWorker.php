@@ -49,6 +49,7 @@ final class OutboundQueueWorker
                  WHERE q.status IN ('PENDING','RETRY') AND q.next_attempt_datetime<=NOW()
                  AND NOT EXISTS (SELECT 1 FROM {$this->table} older
                    WHERE older.facility_id=q.facility_id AND older.id<q.id
+                   " . ($this->prefix === 'hl7_oru_' ? "AND older.report_id=q.report_id" : "") . "
                    AND older.status IN ('PENDING','RETRY','SENDING'))
                  " . ($this->prefix === 'hl7_oru_' ? " AND NOT EXISTS (SELECT 1 FROM {$this->table} blocked
                    WHERE blocked.facility_id=q.facility_id AND blocked.report_id=q.report_id AND blocked.id<q.id

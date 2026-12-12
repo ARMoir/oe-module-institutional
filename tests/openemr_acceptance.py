@@ -210,6 +210,94 @@ def verify_laboratory_catalog(page, facility):
     readiness(("PASS", "PASS", "PASS"))
 
 
+def verify_oru_export(page, facility, pid, encounter, episode):
+    """Synthetic native procedure rows; exercise actual settings and native worker."""
+    table = "oei_hl7_oru_outbound_log"
+    url = MODULE + f"/hl7_oru_settings.php?facility_id={facility}"
+    page.goto(url, wait_until="domcontentloaded")
+    expect(page.locator('[name="enabled"]')).not_to_be_checked()
+    expect(page.locator('[name="preliminary"]')).not_to_be_checked()
+    expect(page.locator('[name="final"]')).to_be_checked()
+    expect(page.locator('[name="corrected"]')).to_be_checked()
+    page.locator('[name="mllp_host"]').fill("hl7-receiver")
+    page.locator('[name="mllp_port"]').fill("2575")
+    page.locator('[name="start_date"]').fill("2000-01-01")
+    page.locator('[name="enabled"]').check()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.get_by_role("button", name="Save ORU Settings").click()
+    expect(page.locator('[name="enabled"]')).to_be_checked()
+    check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_enabled';") == "0",
+          "ORU settings save independently while ADT is disabled")
+    check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_oru_enabled';") == "1",
+          "ORU enabled through native settings page POST")
+
+    # These fixtures are deliberately synthetic. Native clinical UI ordering and
+    # result entry are a separate acceptance test, not implied by this export test.
+    sql(f"INSERT INTO procedure_order (patient_id,encounter_id,order_status,activity,procedure_order_type) "
+        f"VALUES ({pid},{encounter},'complete',1,'laboratory_test');")
+    order = int(sql(f"SELECT MAX(procedure_order_id) FROM procedure_order WHERE patient_id={pid};"))
+    sql(f"INSERT INTO procedure_order_code (procedure_order_id,procedure_order_seq,procedure_code,procedure_name) "
+        f"VALUES ({order},1,'CI-LYTE','CI Electrolyte Panel');")
+    sql(f"INSERT INTO procedure_report (procedure_order_id,procedure_order_seq,date_collected,date_report,report_status) "
+        f"VALUES ({order},1,NOW(),NOW(),'prelim');")
+    report = int(sql(f"SELECT MAX(procedure_report_id) FROM procedure_report WHERE procedure_order_id={order};"))
+    sql(f"INSERT INTO procedure_result (procedure_report_id,result_data_type,result_code,result_text,result,units,abnormal,result_status) "
+        f"VALUES ({report},'N','NA','Sodium','140','mmol/L','no','prelim');")
+    result_id = int(sql(f"SELECT MAX(procedure_result_id) FROM procedure_result WHERE procedure_report_id={report};"))
+
+    def run():
+        subprocess.run(COMPOSE + ["exec","-T","--user","apache","-w","/var/www/localhost/htdocs/openemr",
+            "openemr","php","bin/console","background:services","run","--site=default",
+            "--name=oei_hl7_oru_outbound","--force"], check=True)
+
+    def count():
+        return int(sql(f"SELECT COUNT(*) FROM {table} WHERE report_id={report};"))
+
+    def verify_revision(revision, expected):
+        row = sql(f"SELECT status,HEX(message_body),HEX(ack_body) FROM {table} "
+                  f"WHERE report_id={report} AND revision={revision};").split("\t")
+        check(len(row)==3 and row[0]=="SENT", f"ORU revision {revision} delivered")
+        parts = {s.split("|")[0]:s.split("|") for s in bytes.fromhex(row[1]).decode().split("\r") if s}
+        check(parts["MSH"][8]=="ORU^R01^ORU_R01" and parts["MSH"][10]=="T", "ORU message header and test mode")
+        check(f"MSA|AA|{parts['MSH'][9]}\r" in bytes.fromhex(row[2]).decode(), "ORU ACK matches control ID")
+        mrn = sql(f"SELECT pubpid FROM patient_data WHERE pid={pid};")
+        check(parts["PID"][3]==f"{mrn}^^^CI-FAC^MR~{pid}^^^CI-FAC^PI", "ORU and ADT patient identity match")
+        check(parts["PID"][18]==f"{episode}^^^CI-FAC^AN" and parts["PV1"][19]==f"{encounter}^^^CI-FAC^VN",
+              "ORU and ADT account/visit identity match")
+        check(parts["OBR"][3]==f"OE-RPT-{report}^CI-FAC" and parts["OBX"][4]==str(result_id),
+              "Stable report and observation identifiers")
+        check(parts["OBR"][25]==expected and parts["OBX"][11]==expected, "ORU lifecycle status preserved")
+        check(parts["OBX"][5]==("141" if expected=="C" else "140"), "ORU observation value preserved")
+
+    run()
+    check(count()==0, "Preliminary result skipped by default")
+    page.goto(url, wait_until="domcontentloaded")
+    page.locator('[name="preliminary"]').check()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.get_by_role("button", name="Save ORU Settings").click()
+    run()
+    verify_revision(1,"P")
+    run()
+    check(count()==1, "Unchanged preliminary result not requeued")
+    sql(f"UPDATE procedure_report SET report_status='final' WHERE procedure_report_id={report};"
+        f"UPDATE procedure_result SET result_status='final' WHERE procedure_result_id={result_id};")
+    run()
+    verify_revision(2,"F")
+    sql(f"UPDATE procedure_report SET report_status='correct' WHERE procedure_report_id={report};"
+        f"UPDATE procedure_result SET result_status='correct',result='141' WHERE procedure_result_id={result_id};")
+    run()
+    verify_revision(3,"C")
+    run()
+    check(count()==3, "Unchanged correction not requeued")
+    sql(f"UPDATE procedure_result SET result_status='cancel' WHERE procedure_result_id={result_id};")
+    run()
+    check(sql(f"SELECT status FROM {table} WHERE report_id={report} AND revision=4;")=="ERROR",
+          "Canceled result requires reconciliation instead of invented deletion")
+    page.goto(MODULE+f"/hl7_oru_log.php?facility_id={facility}", wait_until="domcontentloaded")
+    expect(page.get_by_role("heading",name="HL7 ORU Outbound Log")).to_be_visible()
+    print("PASS: separate ORU settings, preliminary/final/corrected lifecycle and persistent log",flush=True)
+
+
 def main():
     if os.environ.get("INSTITUTIONAL_ACCEPTANCE") != "1" or os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Run only in the disposable GitHub Actions environment")
@@ -561,6 +649,7 @@ def main():
                   "HTTP endpoint saves when selected")
             check(sql(f"SELECT setting_value FROM oei_settings WHERE facility_id={facility} AND setting_key='hl7_mllp_port';") == "2576",
                   "Inactive MLLP configuration preserved")
+            verify_oru_export(page, facility, pids[0], int(first[1]), int(first[0]))
             verify_icd10_import(page, facility)
             verify_laboratory_catalog(page, facility)
         except Exception:

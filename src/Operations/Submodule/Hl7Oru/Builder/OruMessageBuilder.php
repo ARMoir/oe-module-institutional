@@ -75,7 +75,7 @@ final class OruMessageBuilder
         );
         $msh = implode('|',['MSH','^~\\&',self::esc($this->settings['hl7_oru_sending_app']),self::esc($sender),
             self::esc($this->settings['hl7_oru_receiving_app']),self::esc($this->settings['hl7_oru_receiving_facility']),
-            date('YmdHisO'),'','ORU^R01^ORU_R01',bin2hex(random_bytes(10)),$this->settings['hl7_oru_processing_id'],'2.5.1','','','','','UNICODE UTF-8']);
+            date('YmdHisO'),'','ORU^R01^ORU_R01',bin2hex(random_bytes(10)),$this->settings['hl7_oru_processing_id'],'2.5.1','','','','','','UNICODE UTF-8']);
         $segments = [$msh,...$common->patientVisitSegments($episode,$patient,$location),
             self::segment('OBR',[1=>'1',2=>$this->ei('OE-ORD-'.$first['order_id'].'-'.$first['order_seq']),
                 3=>$this->ei('OE-RPT-'.$first['report_id']),

@@ -26,6 +26,10 @@ AclGuard::requireAdmin();
 // ORU has independent settings and is not gated by the ADT feature.
 
 $facilityId = (int)$_oei_facilityId;
+if (!sqlQuery("SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='oei_hl7_oru_outbound_log'")) {
+    http_response_code(503);
+    exit(xlt('Apply the ORU schema migration before viewing the ORU log.'));
+}
 $logRepo    = new OruOutboundLogRepository();
 $settings   = new SettingsRepository();
 
