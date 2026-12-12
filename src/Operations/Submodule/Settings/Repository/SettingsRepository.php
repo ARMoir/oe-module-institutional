@@ -55,6 +55,8 @@ final class SettingsRepository
             'hl7_ack_accepted_codes'       => 'AA,CA',
             'hl7_mllp_connect_timeout'     => '5',
             'hl7_mllp_ack_timeout'         => '30',
+            'hl7_max_attempts'             => '5',
+            'hl7_retry_interval_seconds'   => '60',
             'hl7_http_url'                => '',
             'hl7_http_bearer'             => '',
             'hl7_sending_app'             => 'OE-INSTITUTIONAL',

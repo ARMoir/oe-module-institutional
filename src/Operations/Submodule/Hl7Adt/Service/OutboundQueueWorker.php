@@ -11,8 +11,6 @@ use OpenEMR\Modules\Institutional\Operations\Submodule\Settings\Repository\Setti
 
 final class OutboundQueueWorker
 {
-    private const MAX_ATTEMPTS = 5;
-    private const RETRY_SECONDS = 60;
 
     public function __construct(private readonly SettingsRepository $settings) {}
 
@@ -30,11 +28,12 @@ final class OutboundQueueWorker
         }
         // An interrupted attempt may have reached its destination. Retain the
         // identical message ID; the recipient must deduplicate retransmission.
-        $this->write("UPDATE oei_hl7_outbound_log
-            SET status=IF(attempt_count>=?,'ERROR','RETRY'),
-                next_attempt_datetime=NOW(),
-                error_message='Previous delivery interrupted; outcome unknown'
-            WHERE status='SENDING'", [self::MAX_ATTEMPTS]);
+        foreach (QueryUtils::fetchRecordsNoLog("SELECT id,facility_id,attempt_count FROM oei_hl7_outbound_log WHERE status='SENDING'") as $row) {
+            $retry = (int)$row['attempt_count'] < $this->maxAttempts((int)$row['facility_id']);
+            $this->write("UPDATE oei_hl7_outbound_log SET status=?, next_attempt_datetime=IF(?='RETRY',NOW(),NULL),
+                error_message='Previous delivery interrupted; outcome unknown' WHERE id=? AND status='SENDING'",
+                [$retry ? 'RETRY' : 'ERROR', $retry ? 'RETRY' : 'ERROR', (int)$row['id']]);
+        }
         $started = hrtime(true);
         for ($i = 0; $i < 20 && hrtime(true) - $started < 20000000000; ++$i) {
             $row = QueryUtils::querySingleRow(
@@ -69,6 +68,13 @@ final class OutboundQueueWorker
                 error_message='Delivery paused: interface disabled or destination changed' WHERE id=?", [$id]);
             return;
         }
+        $maximum = $this->maxAttempts($facility);
+        $interval = max(1,min(86400,(int)$this->settings->get($facility,'hl7_retry_interval_seconds')));
+        if ($row['status'] === 'RETRY' && (int)$row['attempt_count'] >= $maximum) {
+            $this->write("UPDATE oei_hl7_outbound_log SET status='ERROR',next_attempt_datetime=NULL,
+                error_message='Automatic attempt limit reached' WHERE id=?", [$id]);
+            return;
+        }
         $attempt = (int)$row['attempt_count'] + 1;
         $this->write("UPDATE oei_hl7_outbound_log SET status='SENDING',attempt_count=?,
             last_attempt_datetime=NOW(),sent_datetime=NOW() WHERE id=?", [$attempt,$id]);
@@ -97,12 +103,17 @@ final class OutboundQueueWorker
         } catch (\Throwable) {
             // Transport failures may be transient; application NACKs are not
             // automatically replayed. Never put response payloads in error text.
-            $status = $attempt < self::MAX_ATTEMPTS ? 'RETRY' : 'ERROR';
+            $status = $attempt < $maximum ? 'RETRY' : 'ERROR';
             $error = 'Transport failed or acknowledgment missing; delivery outcome may be unknown';
         }
         $this->write("UPDATE oei_hl7_outbound_log SET status=?,ack_body=?,error_message=?,
             next_attempt_datetime=IF(?='RETRY',DATE_ADD(NOW(),INTERVAL ? SECOND),NULL) WHERE id=?",
-            [$status,$ack,$error,$status,self::RETRY_SECONDS,$id]);
+            [$status,$ack,$error,$status,$interval,$id]);
+    }
+
+    private function maxAttempts(int $facility): int
+    {
+        return max(1,min(100,(int)$this->settings->get($facility,'hl7_max_attempts')));
     }
 
     private function write(string $sql, array $binds): void

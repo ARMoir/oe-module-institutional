@@ -44,6 +44,7 @@ final class AdtService
         ?int $userId = null
     ): void
     {
+        $previous = $this->episodeLocs?->getCurrentForEpisode($episodeId);
         $now = date('Y-m-d H:i:s');
         $this->history->closeOpenHistory($episodeId, $now);
         $this->history->openHistory($pid, $eid, $facilityId, $episodeId, $locationId, $now, $reason);
@@ -63,7 +64,7 @@ final class AdtService
         }
 
         // ── A02 Transfer ──────────────────────────────────────────────────────
-        if ($this->adt !== null) {
+        if ($this->adt !== null && ($previous === null || (int)$previous['location_id'] !== $locationId)) {
             $episode = $this->episodes->fetchOne($episodeId);
             $location = null;
             if ($locationId !== null && $this->locations !== null) {

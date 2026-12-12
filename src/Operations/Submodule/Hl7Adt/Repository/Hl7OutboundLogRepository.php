@@ -30,6 +30,30 @@ final class Hl7OutboundLogRepository
         );
     }
 
+    // Terminal failures only. Preserve original payload, lifetime attempts and last ACK.
+    public function requeue(int $facilityId, int $logId): bool
+    {
+        QueryUtils::sqlStatementThrowException(
+            "UPDATE oei_hl7_outbound_log SET status='PENDING',next_attempt_datetime=NOW()
+             WHERE id=? AND facility_id=? AND status IN ('ERROR','NACK')
+               AND queued_datetime IS NOT NULL AND message_body<>'' AND transport_type IN ('MLLP','HTTP')",
+            [$logId,$facilityId], true
+        );
+        return QueryUtils::getAffectedRows() === 1;
+    }
+
+    public function queueCounts(int $facilityId): array
+    {
+        $out = ['pending'=>0,'sending'=>0,'retry'=>0];
+        foreach (QueryUtils::fetchRecordsNoLog(
+            "SELECT status,COUNT(*) AS c FROM oei_hl7_outbound_log
+             WHERE facility_id=? AND status IN ('PENDING','SENDING','RETRY') GROUP BY status",
+            [$facilityId]) as $row) {
+            $out[strtolower($row['status'])] = (int)$row['c'];
+        }
+        return $out;
+    }
+
     public function record(
         int     $episodeId,
         int     $pid,

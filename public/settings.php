@@ -150,6 +150,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
         } elseif (in_array($k, ['hl7_mllp_connect_timeout', 'hl7_mllp_ack_timeout'], true) && array_key_exists($k, $_POST)) {
             $limit = $k === 'hl7_mllp_connect_timeout' ? 120 : 300;
             $values[$k] = (string)max(1, min($limit, (int)$_POST[$k]));
+        } elseif (in_array($k, ['hl7_max_attempts', 'hl7_retry_interval_seconds'], true) && array_key_exists($k, $_POST)) {
+            $limit = $k === 'hl7_max_attempts' ? 100 : 86400;
+            $values[$k] = (string)max(1, min($limit, (int)$_POST[$k]));
         } elseif ($k === 'hl7_ack_validate_control_id' && array_key_exists($k, $_POST)) {
             $values[$k] = $_POST[$k] === '0' ? '0' : '1';
         } elseif (in_array($k, ['institutional_enabled','facility_name','facility_operational_mode','facility_default_context','facility_home_page','facility_enabled_contexts_json'], true)) {
@@ -661,6 +664,18 @@ if (ob_get_level() > 0) {
                                     <input type="number" min="1" max="300" name="hl7_mllp_ack_timeout" id="hl7_mllp_ack_timeout" class="form-control"
                                         value="<?= attr($settings['hl7_mllp_ack_timeout'] ?? '30') ?>" required>
                                     <div class="form-text"><?= xlt('ACK timeout applies to the background worker, not the clinical request.') ?></div>
+                                </div>
+
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label" for="hl7_max_attempts"><?= xlt('Maximum automatic delivery attempts') ?></label>
+                                    <input type="number" min="1" max="100" name="hl7_max_attempts" id="hl7_max_attempts" class="form-control"
+                                        value="<?= attr($settings['hl7_max_attempts'] ?? '5') ?>" required>
+                                </div>
+                                <div class="col-12 col-md-6">
+                                    <label class="form-label" for="hl7_retry_interval_seconds"><?= xlt('Retry interval (seconds)') ?></label>
+                                    <input type="number" min="1" max="86400" name="hl7_retry_interval_seconds" id="hl7_retry_interval_seconds" class="form-control"
+                                        value="<?= attr($settings['hl7_retry_interval_seconds'] ?? '60') ?>" required>
+                                    <div class="form-text"><?= xlt('Transport failures only; actual timing depends on the worker schedule. NACKs require operator review.') ?></div>
                                 </div>
 
                                 <div id="httpFields" class="col-12" style="display:none;">

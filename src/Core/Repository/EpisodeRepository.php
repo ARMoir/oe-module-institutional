@@ -100,7 +100,7 @@ final class EpisodeRepository
         return $episodeId;
     }
 
-    public function appendStatusHistory(int $episodeId, string $statusCode, ?int $userId, ?string $note = null, ?string $now = null): void
+    public function appendStatusHistory(int $episodeId, string $statusCode, ?int $userId, ?string $note = null, ?string $now = null, bool $notify = true): void
     {
         if (!function_exists('sqlStatement')) {
             return;
@@ -115,7 +115,7 @@ final class EpisodeRepository
 
         // ── A08 Update ────────────────────────────────────────────────────────
         // Skip WAITING — that fires as A04 from createArrival already.
-        if ($this->adt !== null && $statusCode !== 'WAITING') {
+        if ($notify && $this->adt !== null && $statusCode !== 'WAITING') {
             $episode = $this->fetchOne($episodeId);
             if ($episode !== null) {
                 $this->adt->notifyUpdate($episode, (int)$episode['facility_id']);

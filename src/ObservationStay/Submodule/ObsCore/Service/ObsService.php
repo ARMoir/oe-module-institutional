@@ -38,6 +38,11 @@ final class ObsService
         string $protocolKey,
         ?int   $userId
     ): void {
+        $current = $this->episodes->fetchOne($episodeId);
+        if (!$current || $current['status'] !== 'ACTIVE' || $current['type'] !== 'ED' ||
+            (int)$current['facility_id'] !== $facilityId || (int)$current['pid'] !== $pid) {
+            return;
+        }
         // ── Apply protocol (creates plan + runway tasks) ──────────────────────
         $protocolHasVitals = false;
         if ($this->protocolEngine !== null) {
@@ -49,7 +54,7 @@ final class ObsService
         // ── Update episode type to OBS ────────────────────────────────────────
         $now = date('Y-m-d H:i:s');
         $this->episodes->setType($episodeId, 'OBS', $now);
-        $this->episodes->appendStatusHistory($episodeId, 'OBS', $userId);
+        $this->episodes->appendStatusHistory($episodeId, 'OBS', $userId, null, $now, $this->adt === null);
 
         // ── Auto-schedule vitals if protocol doesn't already cover them ───────
         // GENERAL_OBS and CHEST_PAIN both define VITALS_Q4H — scheduler skips.

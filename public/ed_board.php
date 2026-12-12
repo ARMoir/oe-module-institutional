@@ -100,13 +100,13 @@ if ($manifest->featureEnabled('obs_protocols')) {
 // AdtService receives vitalsScheduler — schedules VITALS_CHECK tasks on room assignment
 $adtService = new AdtService(
     $episodeRepo, $historyRepo, $locationRepo,
-    null,                           // AdtNotificationService
+    $adtNotifier,
     $vitalsScheduler,
     new EpisodeLocationRepository() // syncs board location display
 );
 
 // ObsService receives vitalsScheduler — schedules vitals on obs start (skipped if protocol owns them)
-$obsService = new ObsService($episodeRepo, $taskService, $protocolEngine, null, $vitalsScheduler);
+$obsService = new ObsService($episodeRepo, $taskService, $protocolEngine, $adtNotifier, $vitalsScheduler);
 
 $eventRepo = new EpisodeEventRepository();
 

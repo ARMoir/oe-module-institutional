@@ -65,3 +65,15 @@ Existing log rows have no known attempt count and are not replayed.
 Clinical commits and queue insertion are separate in the current hooks, so a
 database failure between them can still lose an event; atomic outbox integration
 and operator-controlled replay remain follow-up work.
+
+### Retry controls and ED event wiring
+
+Facility Settings now expose maximum attempts (default 5) and retry interval
+(default 60 seconds). Manual Retry is available for new terminal failures only;
+it preserves lifetime attempts and original payload, permits an additional
+delivery attempt, and does not bypass disabled interfaces or destination checks.
+Operators must review potential duplicate/out-of-order delivery before retrying.
+Pending, sending and retry counts cover all queue ages. A01 is the module's
+existing ED-to-observation notification convention, not a general inpatient
+admission claim. A02 is emitted on ED location changes. Atomic outbox integration
+across all clinical paths remains outstanding.
