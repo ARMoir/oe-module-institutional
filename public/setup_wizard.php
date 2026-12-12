@@ -35,10 +35,7 @@ $repo = new SettingsRepository();
 $facilityProfiles = new FacilityProfileService($repo);
 $facilityManifest = new FacilityManifestService($repo, dirname(__DIR__));
 $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : 0;
-$facilityId = $facilityProfiles->resolveFacilityId(
-    isset($_GET['facility_id']) ? (int)$_GET['facility_id'] : (isset($_POST['facility_id']) ? (int)$_POST['facility_id'] : 0),
-    $userId
-);
+$facilityId = (int)$_oei_facilityId;
 $selectedFacility = $facilityProfiles->getOpenEmrFacility($facilityId);
 $facilityName = $facilityProfiles->getDisplayName($facilityId);
 $profile = $facilityProfiles->getProfile($facilityId);

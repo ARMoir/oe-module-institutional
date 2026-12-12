@@ -20,7 +20,7 @@ use OpenEMR\Modules\Institutional\Shared\Submodule\Alerts\Controller\AlertsContr
 use OpenEMR\Modules\Institutional\Shared\Submodule\Alerts\Repository\AlertAckRepository;
 use OpenEMR\Modules\Institutional\Shared\Submodule\Alerts\Service\AlertService;
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $userId     = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
 
 $settings = new SettingsRepository();

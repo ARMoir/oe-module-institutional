@@ -26,7 +26,7 @@ if (!$manifest->featureEnabled('throughput')) {
     die(xlt('Institutional Throughput is disabled by manifest'));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $date  = (string)($_GET['date'] ?? date('Y-m-d'));
 $start = $date . ' 00:00:00';
 $end   = $date . ' 23:59:59';

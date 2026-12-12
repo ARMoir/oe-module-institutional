@@ -31,6 +31,7 @@ final class ObsEpisodeController
     /** @return array<string,mixed> */
     public function handle(int $facilityId, int $episodeId, ?int $userId): array
     {
+        $episode = \OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::requireEpisode($facilityId,$episodeId);
         $csrf    = CsrfUtils::collectCsrfToken(session:SessionWrapperFactory::getInstance()->getActiveSession());
         $message = '';
 
@@ -46,7 +47,10 @@ final class ObsEpisodeController
             $protocolKey = strtoupper(trim((string)($_POST['protocol_key'] ?? 'GENERAL_OBS')));
 
             if ($action === 'apply' && $pid > 0) {
-                $this->engine->apply($episodeId, $pid, $eid, $facilityId, $protocolKey, $userId);
+                if (!\OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::matches($episode,$facilityId,$pid,$eid)) {
+                    http_response_code(404); exit(xlt('Episode not found in selected facility'));
+                }
+                $this->engine->apply($episodeId, (int)$episode['pid'], (int)$episode['eid'] ?: null, $facilityId, $protocolKey, $userId);
                 $message = xlt('Protocol applied.');
             }
         }

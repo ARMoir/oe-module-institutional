@@ -32,7 +32,7 @@ final class EpisodeLocationRepository
                     COALESCE(l.unit_name, '')              AS unit_name,
                     COALESCE(l.location_type, '')          AS location_type
              FROM oei_episode_location el
-             LEFT JOIN oei_location l ON l.id = el.location_id
+             LEFT JOIN oei_location l ON l.id = el.location_id AND l.facility_id = el.facility_id
              WHERE el.episode_id = ? AND el.end_datetime IS NULL
              ORDER BY el.start_datetime DESC, el.id DESC
              LIMIT 1",
@@ -64,6 +64,10 @@ final class EpisodeLocationRepository
         $this->beginTransaction();
 
         try {
+            $episode = sqlQuery("SELECT pid,eid,facility_id FROM oei_episode WHERE id=? FOR UPDATE",[$episodeId]);
+            if (!$episode || !\OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::matches($episode,$facilityId,$pid,$eid)) {
+                throw new \RuntimeException('Episode does not belong to selected facility or patient');
+            }
             $target = $this->resolveTarget($facilityId, $locationId, $normalizedCode);
             $activeRows = $this->listActiveRowsForEpisodeForUpdate($episodeId);
             $current = $activeRows[0] ?? null;
@@ -138,7 +142,7 @@ final class EpisodeLocationRepository
                        COALESCE(l.unit_name, '')              AS unit_name,
                        COALESCE(l.location_type, '')          AS location_type
                 FROM oei_episode_location el
-                LEFT JOIN oei_location l ON l.id = el.location_id
+                LEFT JOIN oei_location l ON l.id = el.location_id AND l.facility_id = el.facility_id
                 WHERE el.facility_id = ? AND el.end_datetime IS NULL";
         $params = [$facilityId];
         if ($unitName !== null && $unitName !== '') {

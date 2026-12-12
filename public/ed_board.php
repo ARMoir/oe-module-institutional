@@ -54,7 +54,7 @@ if (!$manifest->featureEnabled('edt_board')) {
 }
 
 $userId = $_oei_userId;
-$facilityId = (int)($_oei_facilityId ?? ($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1)));
+$facilityId = (int)$_oei_facilityId;
 
 $protocolOptions = [];
 $csrfToken = CsrfUtils::collectCsrfToken(session:SessionWrapperFactory::getInstance()->getActiveSession());

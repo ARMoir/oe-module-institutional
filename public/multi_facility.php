@@ -24,7 +24,7 @@ if (!$manifest->featureEnabled('multi_facility')) {
 
 $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : 0;
 $facilityProfiles = new FacilityProfileService();
-$facilityId = $facilityProfiles->resolveFacilityId(isset($_GET['facility_id']) ? (int)$_GET['facility_id'] : 0, $userId);
+$facilityId = (int)$_oei_facilityId;
 $href       = institutional_bootstrap5_href($manifest);
 
 $settings = new SettingsRepository();

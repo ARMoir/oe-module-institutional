@@ -22,7 +22,7 @@ if (!$manifest->featureEnabled('scorecard')) {
     die(xlt('Provider Scorecard is disabled by manifest'));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $sortBy     = in_array($_GET['sort'] ?? '', ['volume','d2r','d2p','d2d','lwbs_rate','obs_rate'], true)
     ? $_GET['sort']
     : 'volume';

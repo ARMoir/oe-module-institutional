@@ -34,6 +34,7 @@ if (!$manifest->featureEnabled('transfer_tracking')) {
 
 $facilityId = (int)$_oei_facilityId;
 $episodeId = (int)($_GET['episode_id'] ?? 0);
+if ($episodeId > 0) { \OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::requireEpisode($facilityId, $episodeId); }
 $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
 
 $episodeRepo = new EpisodeRepository();

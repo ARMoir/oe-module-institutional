@@ -37,7 +37,7 @@ if (!$manifest->featureEnabled('bh_safety')) {
     die(xlt("Institutional BH Safety is disabled by manifest"));
 }
 
-$facilityId = (int)($_POST['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
 
 $episodeId = (int)($_POST['episode_id'] ?? 0);
@@ -45,6 +45,9 @@ $pid = (int)($_POST['pid'] ?? 0);
 $eidRaw = trim((string)($_POST['eid'] ?? ''));
 $eid = ctype_digit($eidRaw) ? (int)$eidRaw : null;
 
+$episode = \OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::requireEpisode($facilityId, $episodeId, $pid, $eid);
+$pid = (int)$episode['pid'];
+$eid = (int)$episode['eid'] ?: null;
 $level = strtoupper(trim((string)($_POST['observation_level'] ?? 'NONE')));
 
 $bhRepo = new BhSafetyRepository();

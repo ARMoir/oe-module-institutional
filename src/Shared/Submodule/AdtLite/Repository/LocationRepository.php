@@ -104,7 +104,7 @@ final class LocationRepository
     {
         if (!function_exists('sqlQuery')) return null;
         $row = sqlQuery(
-            "SELECT id, code, name, location_type, unit_name, sort_order, notes
+            "SELECT id, facility_id, is_active, code, name, location_type, unit_name, sort_order, notes
              FROM oei_location WHERE id = ? LIMIT 1",
             [$id]
         );

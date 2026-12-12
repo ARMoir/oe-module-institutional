@@ -23,7 +23,7 @@ if (!$manifest->featureEnabled('timeline')) {
     die(xlt("Episode Timeline is disabled by manifest"));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $episodeId  = isset($_GET['episode_id']) && is_numeric($_GET['episode_id'])
     ? (int)$_GET['episode_id'] : null;
 

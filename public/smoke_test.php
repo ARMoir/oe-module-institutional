@@ -40,7 +40,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/_bootstrap.php';
 
 $verbose    = isset($_GET['verbose']) || (php_sapi_name() === 'cli' && in_array('--verbose', $argv ?? []));
-$facilityId = 1;
+$facilityId = (int)$_oei_facilityId;
 
 // ─── Test runner ─────────────────────────────────────────────────────────────
 

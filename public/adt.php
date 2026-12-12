@@ -24,7 +24,7 @@ if (!$manifest->featureEnabled('adt_lite')) {
     die(xlt("Institutional Locations is disabled by manifest"));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 
 $repo = new LocationRepository();
 $controller = new LocationsController($repo);

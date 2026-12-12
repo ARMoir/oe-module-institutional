@@ -373,6 +373,61 @@ def verify_mdm_export(page, facility, pid, encounter, episode):
     print("PASS: independent MDM settings, native note eligibility, T02/T08, ACK and persistent log",flush=True)
 
 
+def verify_facility_context(page, facility, first_episode):
+    """Verify the selected facility, operational scoping and independent routing."""
+    sql("INSERT INTO facility (name,facility_code,inactive) VALUES ('CI Second Institution','CI-SECOND',0),"
+        "('CI Inactive Institution','CI-INACTIVE',1);")
+    other=int(sql("SELECT id FROM facility WHERE facility_code='CI-SECOND';"))
+    inactive=int(sql("SELECT id FROM facility WHERE facility_code='CI-INACTIVE';"))
+    sql(f"INSERT INTO oei_location (facility_id,code,name,location_type,unit_name) "
+        f"VALUES ({other},'CI-SECOND-ROOM','CI Second Room','ROOM','CI Second ED');"
+        f"INSERT INTO oei_settings (facility_id,setting_key,setting_value,updated_datetime) VALUES "
+        f"({other},'institutional_enabled','1',NOW()),({other},'hl7_enabled','1',NOW()),"
+        f"({other},'hl7_transport','MLLP',NOW()),({other},'hl7_mllp_host','hl7-receiver',NOW()),"
+        f"({other},'hl7_mllp_port','2576',NOW()),({other},'hl7_processing_id','T',NOW());")
+    response=page.goto(MODULE+f"/locations.php?facility_id={other}",wait_until="domcontentloaded")
+    check(response is not None and response.ok,"Second facility locations loads")
+    expect(page.get_by_text("CI Second Room",exact=True)).to_be_visible()
+    expect(page.get_by_text("CI Room",exact=True)).to_have_count(0)
+    page.goto(MODULE+"/locations.php",wait_until="domcontentloaded")
+    expect(page.get_by_text("CI Second Room",exact=True)).to_be_visible()
+    print("PASS: Legacy page uses resolved session facility, with isolated location list",flush=True)
+    check(page.request.get(MODULE+f"/locations.php?facility_id={inactive}").status==400,"Inactive facility rejected")
+    check(page.request.get(MODULE+"/locations.php?facility_id=999999999").status==400,"Unknown facility rejected")
+    check(page.request.post(MODULE+f"/locations.php?facility_id={facility}",form={"facility_id":str(other)}).status==400,
+          "Conflicting URL/form facility IDs rejected before dispatch")
+    check(page.request.get(MODULE+f"/obs_episode.php?facility_id={other}&episode_id={first_episode}").status==404,
+          "Cross-facility episode access rejected")
+    # Use native intake to register a distinct synthetic patient at facility 2.
+    pid=910003
+    sql(f"INSERT INTO patient_data (pid,pubpid,fname,lname,DOB,sex) VALUES ({pid},'CI-SECOND-MRN','Second','Synthetic','1992-01-01','Female');")
+    page.goto(MODULE+f"/intake.php?facility_id={other}&q={pid}",wait_until="domcontentloaded")
+    patient=page.locator(f'input[type="radio"][name="pid"][value="{pid}"]')
+    patient.check()
+    form=page.locator("form").filter(has=patient)
+    form.locator('[name="arrival_mode"]').select_option("EMS")
+    form.locator('[name="acuity_esi"]').select_option("2")
+    form.locator('[name="chief_complaint"]').fill("Synthetic facility isolation")
+    form.locator('[name="triage_note"]').fill("Synthetic CI note")
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        form.locator("button").click()
+    second=linked(pid,other)
+    check(len(second)==5 and int(second[3])==other,"Second facility native encounter and episode match")
+    row=sql(f"SELECT facility_id,endpoint,status,HEX(message_body) FROM oei_hl7_outbound_log WHERE pid={pid};").split("\t")
+    check(len(row)==4 and row[:3]==[str(other),"hl7-receiver:2576","PENDING"],"Second facility queues its own configured endpoint")
+    header=bytes.fromhex(row[3]).decode().split("\r")[0].split("|")
+    check(header[3]=="CI-SECOND","Second facility derives its own sending identity")
+    for table,page_name in (("oei_hl7_outbound_log","hl7_log.php"),("oei_hl7_oru_outbound_log","hl7_oru_log.php"),("oei_hl7_mdm_outbound_log","hl7_mdm_log.php")):
+        log_id=int(sql(f"SELECT MIN(id) FROM {table} WHERE facility_id={facility};"))
+        response=page.request.get(MODULE+f"/{page_name}?facility_id={other}&raw={log_id}")
+        check(response.status==404,f"{page_name} refuses raw log from another facility")
+    # No test listener at the deliberately distinct endpoint; keep it disabled.
+    sql(f"UPDATE oei_settings SET setting_value='0' WHERE facility_id={other} AND setting_key='hl7_enabled';")
+    page.goto(MODULE+f"/locations.php?facility_id={facility}",wait_until="domcontentloaded")
+    expect(page.get_by_text("CI Second Room",exact=True)).to_have_count(0)
+    print("PASS: Switch back to first facility without mixing context or interface data",flush=True)
+
+
 def main():
     if os.environ.get("INSTITUTIONAL_ACCEPTANCE") != "1" or os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Run only in the disposable GitHub Actions environment")
@@ -731,6 +786,7 @@ def main():
             verify_mdm_export(page, facility, pids[0], int(first[1]), int(first[0]))
             verify_icd10_import(page, facility)
             verify_laboratory_catalog(page, facility)
+            verify_facility_context(page, facility, int(first[0]))
         except Exception:
             page.screenshot(path="acceptance-failure.png", full_page=True)
             raise

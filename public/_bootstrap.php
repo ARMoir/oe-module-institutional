@@ -53,10 +53,33 @@ $_oei_facilityManifest = new FacilityManifestService(null, $moduleRoot, $_oei_pr
 // Facility is the runtime anchor. Context lives inside the selected facility.
 // $_oei_userId is already set above (needed earlier for service construction).
 
-$_oei_requestedFacilityId = isset($_GET['facility_id'])
-    ? (int)$_GET['facility_id']
-    : (isset($_POST['facility_id']) ? (int)$_POST['facility_id'] : 0);
+try {
+    $_oei_requestedFacilityId = \OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::requested($_GET, $_POST);
+    if ($_oei_requestedFacilityId > 0 && !$_oei_facilityProfiles->facilityExists($_oei_requestedFacilityId, true)) {
+        throw new \InvalidArgumentException('Requested facility is not active');
+    }
+} catch (\InvalidArgumentException) {
+    http_response_code(400);
+    exit(xlt('Invalid or inactive facility'));
+}
+if ($_oei_requestedFacilityId > 0 && !$_oei_facilityProfiles->canUseFacility($_oei_requestedFacilityId, $_oei_userId)) {
+    http_response_code(403);
+    exit(xlt('Facility access denied'));
+}
 $_oei_facilityId = $_oei_facilityProfiles->resolveFacilityId($_oei_requestedFacilityId, $_oei_userId);
+if ($_oei_facilityId <= 0 || !$_oei_facilityProfiles->canUseFacility($_oei_facilityId, $_oei_userId)) {
+    http_response_code(409);
+    exit(xlt('No active accessible facility is available'));
+}
+// Validate explicit episode references in both URL and form before dispatch.
+// Zero/empty is the existing sentinel for a board without a selected episode.
+foreach ([$_GET, $_POST] as $_oei_input) {
+    if (!isset($_oei_input['episode_id']) || $_oei_input['episode_id']==='' || $_oei_input['episode_id']==='0') { continue; }
+    $_oei_episodeId = filter_var($_oei_input['episode_id'],FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+    if ($_oei_episodeId===false) { http_response_code(400); exit(xlt('Invalid episode ID')); }
+    \OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::requireEpisode($_oei_facilityId,$_oei_episodeId);
+}
+unset($_oei_input,$_oei_episodeId);
 $_oei_facilityProfiles->writeActiveFacilitySession($_oei_facilityId);
 $_oei_facilityName = $_oei_facilityProfiles->getDisplayName($_oei_facilityId);
 $manifest = $_oei_facilityManifest->applyToManifest($_oei_facilityId, $manifest);

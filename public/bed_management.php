@@ -23,7 +23,7 @@ if (!$manifest->featureEnabled('bed_mgmt')) {
     die(xlt('Bed Management is disabled by manifest'));
 }
 
-$facilityId   = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $selectedUnit = trim((string)($_GET['unit'] ?? ''));
 $userId       = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
 

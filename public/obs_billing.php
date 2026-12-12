@@ -20,7 +20,7 @@ if (!$manifest->featureEnabled('obs_billing')) {
     die(xlt('Observation Billing Flags is disabled by manifest'));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $href = institutional_bootstrap5_href($manifest);
 
 $service = new ObsBillingService();

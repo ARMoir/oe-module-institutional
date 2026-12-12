@@ -44,7 +44,18 @@ final class AdtService
         ?int $userId = null
     ): void
     {
+        $episode = $this->episodes->fetchOne($episodeId);
+        if (!$episode || !\OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::matches($episode,$facilityId,$pid,$eid)) {
+            throw new \RuntimeException('Episode does not belong to the selected facility or patient');
+        }
+        $location = $locationId !== null ? $this->locations?->findById($locationId) : null;
+        if ($locationId !== null && (!$location || (int)$location['facility_id'] !== $facilityId || (int)$location['is_active'] !== 1)) {
+            throw new \RuntimeException('Location does not belong to the selected facility or is inactive');
+        }
         $previous = $this->episodeLocs?->getCurrentForEpisode($episodeId);
+        if ($previous && (int)$previous['facility_id'] !== $facilityId) {
+            throw new \RuntimeException('Existing location belongs to a different facility; reconcile first');
+        }
         $now = date('Y-m-d H:i:s');
         $this->history->closeOpenHistory($episodeId, $now);
         $this->history->openHistory($pid, $eid, $facilityId, $episodeId, $locationId, $now, $reason);

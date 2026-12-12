@@ -26,7 +26,7 @@ if (!$manifest->featureEnabled('admin_exports')) {
     die(xlt("Exports is disabled by manifest"));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $action = (string)($_GET['action'] ?? '');
 
 $episodeRepo = new EpisodeRepository();

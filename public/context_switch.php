@@ -36,7 +36,7 @@ if ($userId === 0) {
 
 $facilityProfiles = new FacilityProfileService();
 $requestedKey = trim((string)($_GET['context'] ?? ''));
-$facilityId = $facilityProfiles->resolveFacilityId(isset($_GET['facility_id']) ? (int)$_GET['facility_id'] : 0, $userId);
+$facilityId = (int)$_oei_facilityId;
 $return = trim((string)($_GET['return'] ?? ''));
 
 // Validate context key

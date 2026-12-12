@@ -38,11 +38,14 @@ if (!$manifest->featureEnabled('obs_protocols')) {
     die(xlt("Obs protocols are disabled"));
 }
 
-$facilityId = (int)($_POST['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $episodeId = (int)($_POST['episode_id'] ?? 0);
 $pid = (int)($_POST['pid'] ?? 0);
 $eidRaw = trim((string)($_POST['eid'] ?? ''));
 $eid = ctype_digit($eidRaw) ? (int)$eidRaw : null;
+$episode = \OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::requireEpisode($facilityId, $episodeId, $pid, $eid);
+$pid = (int)$episode['pid'];
+$eid = (int)$episode['eid'] ?: null;
 $protocolKey = strtoupper(trim((string)($_POST['protocol_key'] ?? 'GENERAL_OBS')));
 $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
 

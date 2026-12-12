@@ -92,6 +92,23 @@ final class FacilityProfileService
         return !$activeOnly || (int)($row['inactive'] ?? 0) === 0;
     }
 
+    /**
+     * Match native calendar facility restriction semantics: no explicit
+     * users_facility assignments means unrestricted. Primary facility and
+     * assigned Schedule Facilities are allowed when the global is enabled.
+     * This is an operational restriction, not a patient-record ACL.
+     */
+    public function canUseFacility(int $facilityId, int $userId): bool
+    {
+        if (!$this->facilityExists($facilityId, true) || $userId <= 0) { return false; }
+        if (!\OpenEMR\Core\OEGlobalsBag::getInstance()->getBoolean('restrict_user_facility')) { return true; }
+        $row=sqlQuery("SELECT u.id FROM users u WHERE u.id=? AND
+            (u.facility_id=? OR NOT EXISTS (SELECT 1 FROM users_facility a WHERE a.tablename='users' AND a.table_id=u.id)
+             OR EXISTS (SELECT 1 FROM users_facility b WHERE b.tablename='users' AND b.table_id=u.id AND b.facility_id=?))",
+            [$userId,$facilityId,$facilityId]);
+        return !empty($row);
+    }
+
     public function getUserDefaultFacilityId(int $userId): int
     {
         if ($userId <= 0 || !function_exists('sqlQuery')) {
@@ -115,33 +132,38 @@ final class FacilityProfileService
 
     public function resolveFacilityId(int $requestedFacilityId = 0, int $userId = 0): int
     {
-        if ($requestedFacilityId > 0 && $this->facilityExists($requestedFacilityId)) {
+        $effectiveUserId = $userId > 0 ? $userId : $this->activeUserId;
+        if ($requestedFacilityId > 0 && $this->canUseFacility($requestedFacilityId, $effectiveUserId)) {
             return $requestedFacilityId;
         }
 
         $sessionFacilityId = $this->readActiveFacilitySession();
-        if ($sessionFacilityId > 0 && $this->facilityExists($sessionFacilityId)) {
+        if ($sessionFacilityId > 0 && $this->canUseFacility($sessionFacilityId, $effectiveUserId)) {
             return $sessionFacilityId;
         }
 
-        $effectiveUserId = $userId > 0 ? $userId : $this->activeUserId;
         $userFacilityId = $this->getUserDefaultFacilityId($effectiveUserId);
-        if ($userFacilityId > 0 && $this->facilityExists($userFacilityId)) {
+        if ($userFacilityId > 0 && $this->canUseFacility($userFacilityId, $effectiveUserId)) {
             return $userFacilityId;
         }
 
         $configured = $this->getConfiguredFacilityIds();
-        if (!empty($configured)) {
-            return (int)$configured[0];
+        foreach ($configured as $configuredId) {
+            if ($this->canUseFacility((int)$configuredId, $effectiveUserId)) {
+                return (int)$configuredId;
+            }
         }
 
         $globalDefault = (int)($GLOBALS['facility_default_id'] ?? 0);
-        if ($globalDefault > 0 && $this->facilityExists($globalDefault)) {
+        if ($globalDefault > 0 && $this->canUseFacility($globalDefault, $effectiveUserId)) {
             return $globalDefault;
         }
 
         $facilities = $this->listOpenEmrFacilities(true);
-        return (int)($facilities[0]['id'] ?? 0);
+        foreach ($facilities as $facility) {
+            if ($this->canUseFacility((int)$facility['id'], $effectiveUserId)) { return (int)$facility['id']; }
+        }
+        return 0;
     }
 
     /** @return array<string,mixed> */

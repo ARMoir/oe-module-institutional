@@ -44,7 +44,7 @@ if (!$manifest->featureEnabled('downtime')) {
     exit;
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 
 $controller = new DowntimeController(
     new DowntimeSnapshotService(

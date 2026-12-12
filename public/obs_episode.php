@@ -26,8 +26,9 @@ if (!$manifest->featureEnabled('obs_protocols')) {
     die(xlt("Institutional Obs Protocols is disabled by manifest"));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $episodeId = (int)($_GET['episode_id'] ?? 0);
+\OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::requireEpisode($facilityId, $episodeId);
 if ($episodeId <= 0) {
     die(xlt("Missing episode_id"));
 }

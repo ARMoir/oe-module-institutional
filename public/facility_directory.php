@@ -28,7 +28,7 @@ if (!$manifest->featureEnabled('facility_directory')) {
 
 $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : 0;
 $facilityProfiles = new FacilityProfileService();
-$facilityId = $facilityProfiles->resolveFacilityId(isset($_GET['facility_id']) ? (int)$_GET['facility_id'] : (isset($_POST['facility_id']) ? (int)$_POST['facility_id'] : 0), $userId);
+$facilityId = (int)$_oei_facilityId;
 $repo = new FacilityDirectoryRepository();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

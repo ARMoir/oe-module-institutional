@@ -31,6 +31,7 @@ if (!$manifest->featureEnabled('disposition')) {
 
 $facilityId = (int)$_oei_facilityId;
 $episodeId = (int)($_GET['episode_id'] ?? 0);
+if ($episodeId > 0) { \OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::requireEpisode($facilityId, $episodeId); }
 
 $episodeRepo = new EpisodeRepository();
 $episodes = $episodeRepo->fetchBoard($facilityId);

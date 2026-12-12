@@ -24,9 +24,10 @@ if (!$manifest->featureEnabled('tasks')) {
     die(xlt("Institutional Tasks is disabled by manifest"));
 }
 
-$facilityId     = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $userId         = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
 $_tsk_episodeId = (int)($_GET['episode_id'] ?? 0);
+if ($_tsk_episodeId > 0) { \OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::requireEpisode($facilityId, $_tsk_episodeId); }
 
 // Context-aware back URL
 $_oei_pub_base  = rtrim($GLOBALS['webroot'] ?? '', '/')

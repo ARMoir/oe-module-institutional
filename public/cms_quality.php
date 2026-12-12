@@ -20,7 +20,7 @@ if (!$manifest->featureEnabled('cms_quality')) {
     die(xlt('Institutional Quality Dashboard is disabled by manifest'));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $dateFrom   = (string)($_GET['date_from'] ?? date('Y-m-d', strtotime('-30 days')));
 $dateTo     = (string)($_GET['date_to']   ?? date('Y-m-d'));
 

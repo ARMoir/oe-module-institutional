@@ -22,7 +22,7 @@ if (!$manifest->featureEnabled('trends')) {
     die(xlt('Operational Trends is disabled by manifest'));
 }
 
-$facilityId  = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $granularity = in_array($_GET['gran'] ?? '', ['week', 'month']) ? $_GET['gran'] : 'week';
 $periods     = $granularity === 'month' ? 12 : 13;
 

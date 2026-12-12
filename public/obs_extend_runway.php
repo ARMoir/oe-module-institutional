@@ -38,7 +38,7 @@ if (!$manifest->featureEnabled('obs_protocols')) {
     die(xlt("Obs protocols are disabled"));
 }
 
-$facilityId = (int)($_POST['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $episodeId = (int)($_POST['episode_id'] ?? 0);
 $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
 
@@ -46,9 +46,10 @@ if ($episodeId <= 0) {
     die(xlt("Missing episode"));
 }
 
+$episode = \OpenEMR\Modules\Institutional\Core\Service\FacilityRequestScope::requireEpisode($facilityId, $episodeId );
 $planRepo = new ObsPlanRepository();
 $plan = $planRepo->getByEpisode($episodeId);
-if (!$plan) {
+if (!$plan || (int)$plan['facility_id'] !== $facilityId || (int)$plan['pid'] !== (int)$episode['pid'] || (int)$plan['eid'] !== (int)$episode['eid']) {
     die(xlt("No obs plan found for this episode"));
 }
 

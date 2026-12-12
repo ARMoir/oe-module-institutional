@@ -32,7 +32,7 @@ if (!$manifest->featureEnabled('mar')) {
     die(xlt('MAR is disabled by manifest'));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $_ss_pub_base = rtrim($GLOBALS['webroot'] ?? '', '/')
     . '/interface/modules/custom_modules/oe-module-institutional/public/';
 

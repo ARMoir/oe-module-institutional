@@ -45,7 +45,7 @@ use OpenEMR\Modules\Institutional\Operations\Submodule\Settings\Repository\Setti
 
 AclGuard::requireAdmin();
 
-$facilityId  = $_oei_facilityId ?? 1;
+$facilityId = (int)$_oei_facilityId;
 $moduleRoot  = dirname(__DIR__);
 $manifestPath= $moduleRoot . '/manifest.json';
 $href        = institutional_bootstrap5_href($manifest);

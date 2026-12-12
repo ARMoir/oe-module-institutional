@@ -24,7 +24,7 @@ if (!($manifest->featureEnabled('obs_protocols') || $manifest->featureEnabled('o
     die(xlt("Institutional Obs Episodes is disabled by manifest"));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 
 $plans = new ObsPlanRepository();
 $tasks = $manifest->featureEnabled('tasks') ? new TaskRepository() : null;

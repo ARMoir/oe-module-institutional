@@ -23,7 +23,7 @@ if (!$manifest->featureEnabled('assignment')) {
     die(xlt("Staff Assignment is disabled by manifest"));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $userId     = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : null;
 
 // JSON get endpoint

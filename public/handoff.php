@@ -23,7 +23,7 @@ if (!$manifest->featureEnabled('handoff')) {
     die(xlt('Handoff Report is disabled by manifest'));
 }
 
-$facilityId = (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 
 $settingsRepo     = new SettingsRepository();
 $facilitySettings = $settingsRepo->all($facilityId);

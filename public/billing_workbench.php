@@ -22,7 +22,7 @@ if (!$manifest->featureEnabled('institutional_billing')) {
     die(xlt('Billing Workbench is disabled by manifest'));
 }
 
-$facilityId = $_oei_facilityId ?? (int)($_GET['facility_id'] ?? ($GLOBALS['facility_default_id'] ?? 1));
+$facilityId = (int)$_oei_facilityId;
 $userId = isset($_SESSION['authUserID']) ? (int)$_SESSION['authUserID'] : 0;
 $service = new BillingWorkbenchService();
 $notice = '';

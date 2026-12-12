@@ -37,10 +37,7 @@ $repo = new SettingsRepository();
 $facilityProfiles = new FacilityProfileService($repo);
 $facilityManifest = new FacilityManifestService($repo, dirname(__DIR__));
 $userId = (int)$_oei_userId;
-$facilityId = $facilityProfiles->resolveFacilityId(
-    isset($_GET['facility_id']) ? (int)$_GET['facility_id'] : (isset($_POST['facility_id']) ? (int)$_POST['facility_id'] : 0),
-    $userId
-);
+$facilityId = (int)$_oei_facilityId;
 
 function oei_json_response(array $payload, int $code = 200): void
 {
