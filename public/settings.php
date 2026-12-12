@@ -144,6 +144,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST['ajax_action'])) {
     foreach ($keys as $k) {
         if (in_array($k, ['hl7_enabled'], true)) {
             $values[$k] = isset($_POST[$k]) ? '1' : '0';
+        } elseif ($k === 'hl7_ack_accepted_codes' && array_key_exists($k, $_POST)) {
+            $codes = (string)$_POST[$k];
+            $values[$k] = in_array($codes, ['AA', 'CA', 'AA,CA'], true) ? $codes : 'AA,CA';
+        } elseif (in_array($k, ['hl7_mllp_connect_timeout', 'hl7_mllp_ack_timeout'], true) && array_key_exists($k, $_POST)) {
+            $limit = $k === 'hl7_mllp_connect_timeout' ? 120 : 300;
+            $values[$k] = (string)max(1, min($limit, (int)$_POST[$k]));
         } elseif ($k === 'hl7_ack_validate_control_id' && array_key_exists($k, $_POST)) {
             $values[$k] = $_POST[$k] === '0' ? '0' : '1';
         } elseif (in_array($k, ['institutional_enabled','facility_name','facility_operational_mode','facility_default_context','facility_home_page','facility_enabled_contexts_json'], true)) {
@@ -631,9 +637,30 @@ if (ob_get_level() > 0) {
                                     <label class="form-label" for="hl7_ack_validate_control_id"><?= xlt('MLLP ACK control ID validation') ?></label>
                                     <select name="hl7_ack_validate_control_id" id="hl7_ack_validate_control_id" class="form-select">
                                         <option value="1" <?= ($settings['hl7_ack_validate_control_id'] ?? '1') !== '0' ? 'selected' : '' ?>><?= xlt('Strict — require MSA-2 to match MSH-10') ?></option>
-                                        <option value="0" <?= ($settings['hl7_ack_validate_control_id'] ?? '1') === '0' ? 'selected' : '' ?>><?= xlt('Compatibility — accept AA without matching control ID') ?></option>
+                                        <option value="0" <?= ($settings['hl7_ack_validate_control_id'] ?? '1') === '0' ? 'selected' : '' ?>><?= xlt('Compatibility — ignore ACK control ID') ?></option>
                                     </select>
-                                    <div class="form-text"><?= xlt('Use compatibility only for known nonconforming receivers. MLLP framing and MSA-1 AA are still required. Applies to this facility only.') ?></div>
+                                    <div class="form-text"><?= xlt('Use compatibility only for known nonconforming receivers. MLLP framing and an allowed positive MSA-1 code are still required. Applies to this facility only.') ?></div>
+                                </div>
+
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label" for="hl7_ack_accepted_codes"><?= xlt('Accepted MLLP ACK codes') ?></label>
+                                    <select name="hl7_ack_accepted_codes" id="hl7_ack_accepted_codes" class="form-select">
+                                        <?php foreach (['AA,CA' => 'AA and CA', 'AA' => 'AA only', 'CA' => 'CA only'] as $codes => $label): ?>
+                                            <option value="<?= attr($codes) ?>" <?= ($settings['hl7_ack_accepted_codes'] ?? 'AA,CA') === $codes ? 'selected' : '' ?>><?= xlt($label) ?></option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <div class="form-text"><?= xlt('CA confirms commit acceptance, not application processing.') ?></div>
+                                </div>
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label" for="hl7_mllp_connect_timeout"><?= xlt('MLLP connection timeout (seconds)') ?></label>
+                                    <input type="number" min="1" max="120" name="hl7_mllp_connect_timeout" id="hl7_mllp_connect_timeout" class="form-control"
+                                        value="<?= attr($settings['hl7_mllp_connect_timeout'] ?? '5') ?>" required>
+                                </div>
+                                <div class="col-12 col-md-4">
+                                    <label class="form-label" for="hl7_mllp_ack_timeout"><?= xlt('MLLP ACK timeout (seconds)') ?></label>
+                                    <input type="number" min="1" max="300" name="hl7_mllp_ack_timeout" id="hl7_mllp_ack_timeout" class="form-control"
+                                        value="<?= attr($settings['hl7_mllp_ack_timeout'] ?? '30') ?>" required>
+                                    <div class="form-text"><?= xlt('Delivery is synchronous; long timeouts may delay the clinical workflow.') ?></div>
                                 </div>
 
                                 <div id="httpFields" class="col-12" style="display:none;">

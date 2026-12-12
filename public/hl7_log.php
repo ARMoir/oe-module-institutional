@@ -134,6 +134,7 @@ $hlEndpoint  = $hlTransport === 'HTTP'
             <th><?= xlt('Transport') ?></th>
             <th><?= xlt('Endpoint') ?></th>
             <th><?= xlt('Status') ?></th>
+            <th><?= xlt('ACK') ?></th>
             <th><?= xlt('Error') ?></th>
             <th></th>
           </tr>
@@ -141,6 +142,10 @@ $hlEndpoint  = $hlTransport === 'HTTP'
         <tbody>
         <?php foreach ($rows as $r):
             $st = strtolower((string)($r['status'] ?? ''));
+            $ackCode = '';
+            if (preg_match('/(?:^|\r)MSA\|([A-Z]{2})(?:\||\r|$)/', (string)($r['ack_body'] ?? ''), $match)) {
+                $ackCode = $match[1];
+            }
             $badgeCls = match ($st) { 'sent' => 'badge-sent', 'nack' => 'badge-nack', default => 'badge-error' };
             ?>
           <tr>
@@ -151,6 +156,7 @@ $hlEndpoint  = $hlTransport === 'HTTP'
             <td class="small"><?= htmlspecialchars((string)$r['transport_type']) ?></td>
             <td class="small text-muted text-truncate" style="max-width:180px;"><?= htmlspecialchars((string)$r['endpoint']) ?></td>
             <td><span class="badge <?= $badgeCls ?>"><?= htmlspecialchars(strtoupper($st)) ?></span></td>
+            <td><code><?= htmlspecialchars($ackCode ?: '—') ?></code></td>
             <td class="small text-danger text-truncate" style="max-width:200px;">
               <?= htmlspecialchars((string)($r['error_message'] ?? '')) ?>
             </td>
@@ -161,7 +167,7 @@ $hlEndpoint  = $hlTransport === 'HTTP'
           </tr>
         <?php endforeach; ?>
         <?php if (empty($rows)): ?>
-          <tr><td colspan="9" class="text-center text-muted py-4"><?= xlt('No messages sent yet') ?></td></tr>
+          <tr><td colspan="10" class="text-center text-muted py-4"><?= xlt('No messages sent yet') ?></td></tr>
         <?php endif; ?>
         </tbody>
       </table>

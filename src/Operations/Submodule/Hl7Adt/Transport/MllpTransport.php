@@ -31,15 +31,18 @@ final class MllpTransport
     private string $host;
     private int    $port;
     private int    $timeoutSec;
+    private int    $ackTimeoutSec;
 
     public function __construct(
         string $host        = '127.0.0.1',
         int    $port        = 2575,
-        int    $timeoutSec  = 5
+        int    $timeoutSec  = 5,
+        ?int   $ackTimeoutSec = null
     ) {
         $this->host       = $host;
         $this->port       = $port;
-        $this->timeoutSec = $timeoutSec;
+        $this->timeoutSec = max(1, $timeoutSec);
+        $this->ackTimeoutSec = max(1, $ackTimeoutSec ?? $timeoutSec);
     }
 
     /**
@@ -77,12 +80,23 @@ final class MllpTransport
 
         // Read ACK response
         $ack = '';
+        $deadline = hrtime(true) + $this->ackTimeoutSec * 1000000000;
         while (!feof($socket)) {
+            $remaining = $deadline - hrtime(true);
+            if ($remaining <= 0) {
+                break;
+            }
+            stream_set_timeout($socket, (int)floor($remaining / 1000000000),
+                (int)ceil(($remaining % 1000000000) / 1000));
             $chunk = fread($socket, 4096);
             if ($chunk === false || $chunk === '') {
                 break;
             }
             $ack .= $chunk;
+            if (strlen($ack) > 1048576) {
+                fclose($socket);
+                throw new \RuntimeException('MLLP acknowledgment exceeds maximum size.');
+            }
             // Stop reading after MLLP end block
             if (str_contains($ack, self::END_BLOCK)) {
                 break;
@@ -103,16 +117,19 @@ final class MllpTransport
 
     /**
      * Validate an HL7 ACK response.
-     * Returns true if AA (Application Accept), false on AE/AR.
+     * AA is application acceptance; CA is commit acceptance.
+     * The optional allowlist cannot turn negative ACKs into success.
      */
-    public static function isAcknowledged(string $ack, ?string $expectedControlId = null): bool
+    public static function isAcknowledged(string $ack, ?string $expectedControlId = null, array $acceptedCodes = ['AA']): bool
     {
         foreach (explode("\r", $ack) as $segment) {
             $fields = explode('|', $segment);
             if (($fields[0] ?? '') !== 'MSA') {
                 continue;
             }
-            return ($fields[1] ?? '') === 'AA' &&
+            $code = $fields[1] ?? '';
+            return in_array($code, ['AA', 'CA'], true) &&
+                in_array($code, $acceptedCodes, true) &&
                 ($expectedControlId === null ||
                     ($expectedControlId !== '' && ($fields[2] ?? '') === $expectedControlId));
         }

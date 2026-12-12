@@ -34,3 +34,19 @@ foreach ($cases as [$ack, $expected, $accepted]) {
     }
 }
 echo "PASS: strict and compatibility ACK modes preserve AA requirement\n";
+
+$positiveCodes = ['AA', 'CA'];
+foreach (['AA', 'CA', 'AE', 'AR', 'CE', 'CR', 'ZZ'] as $code) {
+    foreach ([['AA'], ['CA'], $positiveCodes] as $allowed) {
+        $expected = in_array($code, $allowed, true);
+        if (MllpTransport::isAcknowledged("MSA|{$code}|ABC\r", 'ABC', $allowed) !== $expected ||
+            MllpTransport::isAcknowledged("MSA|{$code}|OTHER\r", null, $allowed) !== $expected ||
+            MllpTransport::isAcknowledged("MSA|{$code}|OTHER\r", 'ABC', $allowed)) {
+            throw new RuntimeException('Unexpected ACK allowlist classification');
+        }
+    }
+}
+if (MllpTransport::isAcknowledged("MSA|CE|ABC\r", 'ABC', ['CE'])) {
+    throw new RuntimeException('Negative ACK must not be accepted');
+}
+echo "PASS: configurable positive ACK allowlist and control ID modes\n";

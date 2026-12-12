@@ -19,8 +19,9 @@ class Handler(socketserver.BaseRequestHandler):
         if len(msh) < 12 or msh[10] != b"T":
             return
         control_id = b'CI-WRONG-ID' if msh[2] == b'CI-MISMATCH' else msh[9]
+        code = b"CA" if msh[2] == b"CI-COMMIT" else b"AA"
         ack = (b"MSH|^~\\&|CI|TEST|OE|TEST|||" + b"ACK|CI-ACK|T|2.5.1\r"
-               + b"MSA|AA|" + control_id + b"\r")
+               + b"MSA|" + code + b"|" + control_id + b"\r")
         self.request.sendall(b"\x0b" + ack + b"\x1c\r")
 
 

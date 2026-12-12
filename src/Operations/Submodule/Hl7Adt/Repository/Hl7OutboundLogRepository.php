@@ -50,7 +50,7 @@ final class Hl7OutboundLogRepository
         }
         $res = sqlStatement(
             "SELECT id, episode_id, pid, event_type, transport_type, endpoint,
-                    status, error_message, sent_datetime
+                    status, ack_body, error_message, sent_datetime
              FROM oei_hl7_outbound_log
              WHERE facility_id = ?
              ORDER BY id DESC

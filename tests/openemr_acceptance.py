@@ -173,6 +173,17 @@ def main():
             stamp_provider()
             check(sql(f"SELECT status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
                   "SENT", "Facility compatibility setting accepts AA with mismatched MSA-2")
+            sql(f"""UPDATE oei_settings SET setting_value='CI-COMMIT' WHERE facility_id={facility} AND setting_key='hl7_sending_app';
+                    UPDATE oei_settings SET setting_value='1' WHERE facility_id={facility} AND setting_key='hl7_ack_validate_control_id';""")
+            stamp_provider()
+            check(sql(f"SELECT status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
+                  "SENT", "Default positive allowlist accepts CA with matching control ID")
+            sql(f"""INSERT INTO oei_settings (facility_id, setting_key, setting_value, updated_datetime)
+                    VALUES ({facility},'hl7_ack_accepted_codes','AA',NOW())
+                    ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value);""")
+            stamp_provider()
+            check(sql(f"SELECT status FROM oei_hl7_outbound_log WHERE pid={pids[1]} ORDER BY id DESC LIMIT 1;") ==
+                  "NACK", "AA-only configuration does not accept CA")
         except Exception:
             page.screenshot(path="acceptance-failure.png", full_page=True)
             raise

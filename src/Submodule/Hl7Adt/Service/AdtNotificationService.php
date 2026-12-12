@@ -168,9 +168,16 @@ final class AdtNotificationService
                 $host      = $this->settings->get($facilityId, 'hl7_mllp_host') ?: '127.0.0.1';
                 $port      = (int)($this->settings->get($facilityId, 'hl7_mllp_port') ?: '2575');
                 $endpoint  = "{$host}:{$port}";
-                $t         = new MllpTransport($host, $port, 5);
+                $connectTimeout = max(1, min(120, (int)$this->settings->get($facilityId, 'hl7_mllp_connect_timeout')));
+                $ackTimeout = max(1, min(300, (int)$this->settings->get($facilityId, 'hl7_mllp_ack_timeout')));
+                $t         = new MllpTransport($host, $port, $connectTimeout, $ackTimeout);
                 $ack       = $t->send($message);
-                $status    = MllpTransport::isAcknowledged($ack) ? 'SENT' : 'NACK';
+                $msh = explode('|', explode("\r", $message, 2)[0]);
+                $controlId = $msh[9] ?? '';
+                $strictAck = $this->settings->get($facilityId, 'hl7_ack_validate_control_id') !== '0';
+                $acceptedCodes = explode(',', $this->settings->get($facilityId, 'hl7_ack_accepted_codes'));
+                $status    = MllpTransport::isAcknowledged($ack, $strictAck ? $controlId : null, $acceptedCodes)
+                    ? 'SENT' : 'NACK';
                 if ($status === 'NACK') {
                     $errMsg = substr($ack, 0, 500);
                 }
