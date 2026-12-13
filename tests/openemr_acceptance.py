@@ -246,6 +246,12 @@ def verify_oru_export(page, facility, pid, encounter, episode):
     sql(f"INSERT INTO procedure_result (procedure_report_id,result_data_type,result_code,result_text,result,units,abnormal,result_status) "
         f"VALUES ({report},'N','NA','Sodium','140','mmol/L','no','prelim');")
     result_id = int(sql(f"SELECT MAX(procedure_result_id) FROM procedure_result WHERE procedure_report_id={report};"))
+    sql(f"INSERT INTO procedure_specimen (procedure_order_id,procedure_order_seq,specimen_type_code,specimen_type,collected_date,volume_value,volume_unit) "
+        f"VALUES ({order},1,'119364003','Serum specimen','2026-12-12 15:00:00',2.5,'mL'),"
+        f"({order},2,'119361006','Other order line',NULL,NULL,'mL');")
+    specimen = int(sql(f"SELECT procedure_specimen_id FROM procedure_specimen WHERE procedure_order_id={order} AND procedure_order_seq=1;"))
+    sql(f"INSERT INTO procedure_specimen (procedure_order_id,procedure_order_seq,specimen_type_code,specimen_type,deleted) "
+        f"VALUES ({order},1,'119361006','Deleted specimen',1);")
 
     def run():
         subprocess.run(COMPOSE + ["exec","-T","--user","apache","-w","/var/www/localhost/htdocs/openemr",
@@ -269,6 +275,11 @@ def verify_oru_export(page, facility, pid, encounter, episode):
         check(parts["OBR"][3]==f"OE-RPT-{report}^CI-FAC" and parts["OBX"][4]==str(result_id),
               "Stable report and observation identifiers")
         check(parts["OBR"][25]==expected and parts["OBX"][11]==expected, "ORU lifecycle status preserved")
+        spms=[line.split("|") for line in bytes.fromhex(row[1]).decode().split("\r") if line.startswith("SPM|")]
+        check(len(spms)==1 and spms[0][2]==f"OE-SPM-{specimen}&CI-FAC",
+              "ORU stable native specimen ID, excludes deleted and other order-line specimens")
+        check(spms[0][4]=="119364003^Serum specimen^SCT" and spms[0][17]=="20261212150000",
+              "ORU native specimen terminology and collection time")
         check(parts["OBX"][5]==("141" if expected=="C" else "140"), "ORU observation value preserved")
 
     run()

@@ -46,6 +46,72 @@ final class OruMessageBuilder
                 ? '^' . self::esc($loinc) . '^' . self::esc($label) . '^LN' : '');
     }
 
+    /** A native specimen primary key is stable even when a barcode or type is edited. */
+    private function specimenIdentifier(array $specimen): string
+    {
+        $id=(string)($specimen['procedure_specimen_id']??'');
+        if (!preg_match('/^[1-9][0-9]*$/D',$id)) {
+            throw new \DomainException('Invalid native specimen identifier');
+        }
+        $authority=self::esc($this->identity['authority']);
+        if ($authority==='') { throw new \DomainException('Missing specimen assigning authority'); }
+        return 'OE-SPM-'.$id.'&'.$authority
+            . ($this->identity['oid']!=='' ? '&'.self::esc($this->identity['oid']).'&ISO' : '');
+    }
+
+    // Use the configured native list binding, not the shape of a numeric code.
+    private static function specimenCwe(string $code,string $label,string $binding,string $table=''): string
+    {
+        $code=trim($code); $label=trim($label);
+        if ($code==='') { return $label==='' ? '' : str_repeat('^',8).self::esc($label); }
+        $system='99OE';
+        if (preg_match('/^SNOMED-CT:([0-9]+)$/D',$binding,$m)) {
+            $code=$m[1]; $system='SCT';
+        } elseif ($table!=='' && preg_match('/^HL7V2'.preg_quote($table,'/').':([A-Za-z0-9]+)$/D',$binding,$m)) {
+            $code=$m[1]; $system='HL7'.$table;
+        }
+        return self::esc($code).'^'.self::esc($label).'^'.$system;
+    }
+
+    private function specimenSegment(array $specimen,int $index,array $report): string
+    {
+        if ((string)($specimen['procedure_order_id']??'')!==(string)$report['order_id'] ||
+            (string)($specimen['procedure_order_seq']??'')!==(string)$report['order_seq']) {
+            throw new \DomainException('Specimen does not belong to report order line');
+        }
+        $type=self::specimenCwe((string)($specimen['specimen_type_code']??''),(string)($specimen['specimen_type']??''),
+            (string)($specimen['type_binding']??''));
+        if ($type==='') { throw new \DomainException('Native specimen type missing; review required'); }
+        $method=self::specimenCwe((string)($specimen['collection_method_code']??''),(string)($specimen['collection_method']??''),
+            (string)($specimen['method_binding']??''),'0488');
+        $site=self::specimenCwe((string)($specimen['specimen_location_code']??''),(string)($specimen['specimen_location']??''),
+            (string)($specimen['site_binding']??''));
+        $condition=self::specimenCwe((string)($specimen['condition_code']??''),(string)($specimen['specimen_condition']??''),
+            (string)($specimen['condition_binding']??''),'0493');
+        $instant=self::stamp($specimen['collected_date']??null);
+        $low=self::stamp($specimen['collection_date_low']??null);
+        $high=self::stamp($specimen['collection_date_high']??null);
+        if (($low!=='' || $high!=='') && ($low==='' || $high==='' || strcmp($low,$high)>0)) {
+            throw new \DomainException('Incomplete or invalid specimen collection period');
+        }
+        $collected=$low!=='' ? $low.'^'.$high : $instant;
+        $quantity='';
+        if (isset($specimen['volume_value']) && (string)$specimen['volume_value']!=='') {
+            $volume=(string)$specimen['volume_value'];
+            if (!preg_match('/^[0-9]+(?:\.[0-9]+)?$/D',$volume)) {
+                throw new \DomainException('Invalid specimen collection amount');
+            }
+            $unit=trim((string)($specimen['volume_unit']??''));
+            $quantity=$volume;
+            if ($unit!=='') {
+                $quantity.='^'.self::esc($unit).'&'.self::esc($unit).'&'
+                    .(in_array($unit,['mL','L','uL'],true)?'UCUM':'99OE');
+            }
+        }
+        return self::segment('SPM',[1=>$index,2=>$this->specimenIdentifier($specimen),4=>$type,7=>$method,8=>$site,
+            12=>$quantity,14=>self::esc((string)($specimen['comments']??'')),17=>$collected,24=>$condition]);
+    }
+
     public static function status(array $rows): string
     {
         if (!$rows) { throw new \DomainException('No report observations'); }
@@ -63,7 +129,7 @@ final class OruMessageBuilder
         throw new \DomainException('Unsupported or inconsistent report status; clinical review required');
     }
 
-    public function build(array $episode, array $patient, array $rows, ?array $location = null): string
+    public function build(array $episode, array $patient, array $rows, ?array $location = null, array $specimens = []): string
     {
         $status = self::status($rows);
         $first = $rows[0];
@@ -106,6 +172,17 @@ final class OruMessageBuilder
             if ($kind !== 'L' && !empty($r['comments'])) {
                 $segments[] = self::segment('NTE',[1=>'1',3=>self::esc((string)$r['comments'])]);
             }
+        }
+        // ORU_R01 v2.5.1: order observations first, then repeating SPECIMEN groups.
+        // Native specimens belong to the order line; procedure_result has no specimen FK.
+        // Do not repeat or relocate OBXs to assert an unsupported association.
+        if (count($specimens)>100) { throw new \DomainException('Too many specimens; review required'); }
+        $seen=[];
+        foreach ($specimens as $i=>$specimen) {
+            $id=$this->specimenIdentifier($specimen);
+            if (isset($seen[$id])) { throw new \DomainException('Duplicate specimen identifier'); }
+            $seen[$id]=true;
+            $segments[]=$this->specimenSegment($specimen,$i+1,$first);
         }
         $message = implode("\r",$segments)."\r";
         if (strlen($message)>1048576 || strpbrk($message,"\x00\x0b\x1c") !== false) {

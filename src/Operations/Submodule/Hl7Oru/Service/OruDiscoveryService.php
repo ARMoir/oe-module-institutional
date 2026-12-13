@@ -88,9 +88,30 @@ final class OruDiscoveryService
              JOIN procedure_order_code c ON c.procedure_order_id=o.procedure_order_id AND c.procedure_order_seq=r.procedure_order_seq
              JOIN procedure_result v ON v.procedure_report_id=r.procedure_report_id
              WHERE r.procedure_report_id=? ORDER BY v.procedure_result_id LIMIT 1001",[$report]);
+        // Native 8.6 specimen records are per order line, not per discrete result.
+        // Scope through the report's exact order/sequence; retain no deleted rows.
+        $specimens=QueryUtils::fetchRecordsNoLog(
+            "SELECT sp.procedure_specimen_id,sp.procedure_order_id,sp.procedure_order_seq,
+             sp.specimen_type_code,COALESCE(NULLIF(sp.specimen_type,''),t.title,'') AS specimen_type,
+             sp.collection_method_code,COALESCE(NULLIF(sp.collection_method,''),m.title,'') AS collection_method,
+             sp.specimen_location_code,COALESCE(NULLIF(sp.specimen_location,''),l.title,'') AS specimen_location,
+             sp.collected_date,sp.collection_date_low,sp.collection_date_high,sp.volume_value,sp.volume_unit,
+             sp.condition_code,COALESCE(NULLIF(sp.specimen_condition,''),c.title,'') AS specimen_condition,
+             sp.comments,t.codes AS type_binding,m.codes AS method_binding,l.codes AS site_binding,c.codes AS condition_binding
+             FROM procedure_report r JOIN procedure_specimen sp
+                ON sp.procedure_order_id=r.procedure_order_id AND sp.procedure_order_seq=r.procedure_order_seq
+             LEFT JOIN list_options t ON t.list_id='specimen_type' AND t.option_id=sp.specimen_type_code
+             LEFT JOIN list_options m ON m.list_id='specimen_collection_method' AND m.option_id=sp.collection_method_code
+             LEFT JOIN list_options l ON l.list_id='specimen_location' AND l.option_id=sp.specimen_location_code
+             LEFT JOIN list_options c ON c.list_id='specimen_condition' AND c.option_id=sp.condition_code
+             WHERE r.procedure_report_id=? AND COALESCE(sp.deleted,0)=0
+             ORDER BY sp.procedure_specimen_id LIMIT 101",[$report]);
         $last=QueryUtils::querySingleRow(
             "SELECT revision,source_hash FROM oei_hl7_oru_outbound_log WHERE facility_id=? AND report_id=? ORDER BY revision DESC LIMIT 1",[$facility,$report],false);
-        $hash=hash('sha256',json_encode([$episode['order_active'],$episode['order_status'],$episode['id'],$episode['eid'],$rows],JSON_THROW_ON_ERROR));
+        $fingerprint=[$episode['order_active'],$episode['order_status'],$episode['id'],$episode['eid'],$rows];
+        // Preserve historical fingerprints for reports with no specimens; avoid mass replay.
+        if ($specimens) { $fingerprint[]=$specimens; }
+        $hash=hash('sha256',json_encode($fingerprint,JSON_THROW_ON_ERROR));
         if ($last && hash_equals($last['source_hash'],$hash)) { return; }
         $prior=QueryUtils::querySingleRow(
             "SELECT message_body FROM oei_hl7_oru_outbound_log WHERE facility_id=? AND report_id=? AND message_body<>'' ORDER BY revision DESC LIMIT 1",[$facility,$report],false);
@@ -104,14 +125,19 @@ final class OruDiscoveryService
             if ($status==='F' && $settings['hl7_oru_final']!=='1') { return; }
             if ($status==='C' && $settings['hl7_oru_corrected']!=='1') { return; }
             if ($prior) {
-                $previous=null; $ids=[];
+                $previous=null; $ids=[]; $previousSpecimens=[];
                 foreach (explode("\r",$prior['message_body']) as $segment) {
                     $fields=explode('|',$segment);
                     if ($fields[0]==='OBR') { $previous=$fields[25]??null; }
                     if ($fields[0]==='OBX') { $ids[]=$fields[4]??''; }
+                    if ($fields[0]==='SPM') { $previousSpecimens[]=explode('&',$fields[2]??'')[0]; }
                 }
                 if (array_diff($ids,array_map('strval',array_column($rows,'result_id')))) {
                     throw new \DomainException('Previously exported observation removed; reconciliation required');
+                }
+                $currentSpecimens=array_map(static fn($sp)=>'OE-SPM-'.$sp['procedure_specimen_id'],$specimens);
+                if (array_diff($previousSpecimens,$currentSpecimens)) {
+                    throw new \DomainException('Previously exported specimen removed; reconciliation required');
                 }
                 if (in_array($previous,['F','C'],true) && $status!=='C') {
                     throw new \DomainException('Previously final report changed without explicit correction status');
@@ -121,7 +147,7 @@ final class OruDiscoveryService
                 "SELECT l.* FROM oei_episode_location h JOIN oei_location l ON l.id=h.location_id AND l.facility_id=h.facility_id
                  WHERE h.episode_id=? AND h.facility_id=? AND h.end_datetime IS NULL ORDER BY h.id DESC LIMIT 1",
                 [(int)$episode['id'],$facility],false);
-            $message=$builder->build($episode,$patient,$rows,$location?:null);
+            $message=$builder->build($episode,$patient,$rows,$location?:null,$specimens);
         } catch (\DomainException $e) {
             // Do not invent deletion/wrong-result semantics for native cancel/error.
             // Persist a review entry rather than silently losing a prior result.
